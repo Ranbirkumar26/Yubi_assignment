@@ -13,6 +13,7 @@ Design notes:
 from __future__ import annotations
 
 import calendar as _cal
+from bisect import bisect_right
 from datetime import date
 from enum import Enum
 from typing import Sequence
@@ -93,11 +94,15 @@ def act_act_icma(d1: date, d2: date, grid: Sequence[date], freq: int) -> float:
     if grid[0] > d1 or grid[-1] < d2:
         raise PricingError("ICMA grid does not cover the requested interval")
     total = 0.0
-    for lo, hi in zip(grid, grid[1:]):
+    # Only periods overlapping [d1, d2] matter; bisect keeps this O(log n + k), not O(grid).
+    i = max(bisect_right(grid, d1) - 1, 0)
+    while i + 1 < len(grid) and grid[i] < d2:
+        lo, hi = grid[i], grid[i + 1]
         a = d1 if d1 > lo else lo
         b = d2 if d2 < hi else hi
         if b > a:
             total += (b - a).days / (hi - lo).days
+        i += 1
     return total / freq
 
 

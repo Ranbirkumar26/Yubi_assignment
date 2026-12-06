@@ -27,4 +27,6 @@ packages = ["src/bondpricer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# src on the path directly: macOS can flag venv .pth files hidden (iCloud-synced Desktop), which Python then ignores
+pythonpath = ["src", "tests"]
 addopts = "-q"

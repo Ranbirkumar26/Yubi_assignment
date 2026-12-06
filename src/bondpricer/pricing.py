@@ -64,7 +64,7 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
         cash, expo, pays = [], [], []
         for j in range(first, last_idx + 1):
             p = periods[j]
-            coupon = p.rate * p.outstanding * 100.0 * sched.fraction(p.start, p.end)
+            coupon = p.rate * p.outstanding * 100.0 * sched.period_fractions[j]
             if j == last_idx:
                 # Scheduled amortisation at par plus the balance left after it at the
                 # final price (redemption price at maturity, call price on a call date).

@@ -11,6 +11,10 @@ errors, because RFQ sizes are heavy-tailed and the noise scale varies with size.
 Optimal markup: with unit cost equal to mid, profit per unit of mid is
 (1+m)^e * m, maximised at m* = -1 / (1 + e) for e < -1 (i.e. P* = M * e/(1+e),
 the Lerner rule).  For |e| <= 1 demand is inelastic and no finite optimum exists.
+
+The optimum is only reported when the whole 95% CI lies below -1.  A point
+estimate of, say, -2 with CI [-4.8, 0.6] would otherwise imply a 92% markup
+from pure noise (found by the inelastic-demand test), so we refuse to quote.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ class ElasticityFit:
     intercept: float
     r_squared: float
     n: int
-    optimal_markup_bps: float | None  # None when demand is not elastic (e >= -1)
+    optimal_markup_bps: float | None  # None unless demand is significantly elastic (CI upper < -1)
 
 
 def fit_demand_elasticity(mid: np.ndarray, quote: np.ndarray, quantity: np.ndarray) -> ElasticityFit:
@@ -53,5 +57,6 @@ def fit_demand_elasticity(mid: np.ndarray, quote: np.ndarray, quantity: np.ndarr
     e = float(beta[1])
     ss_tot = float(np.sum((y - y.mean()) ** 2))
     r2 = 1.0 - float(np.sum(resid**2)) / ss_tot if ss_tot > 0 else 0.0
-    opt = -1.0 / (1.0 + e) * 1e4 if e < -1.0 else None
-    return ElasticityFit(e, se, (e - 1.96 * se, e + 1.96 * se), float(beta[0]), r2, n, opt)
+    ci = (e - 1.96 * se, e + 1.96 * se)
+    opt = -1.0 / (1.0 + e) * 1e4 if ci[1] < -1.0 else None
+    return ElasticityFit(e, se, ci, float(beta[0]), r2, n, opt)

@@ -46,6 +46,7 @@ class Schedule:
     bond_id: str
     periods: tuple[Period, ...]
     grid: tuple[date, ...]  # sorted regular coupon dates covering [issue, maturity]
+    period_fractions: tuple[float, ...]  # day-count fraction of each full period (settlement independent)
     day_count: DayCount
     frequency: int
     maturity: date
@@ -110,11 +111,15 @@ def build_schedule(ts: TermSheet) -> Schedule:
             )
         )
         outstanding -= amort
-    return Schedule(
+    sched = Schedule(
         bond_id=ts.bond_id,
         periods=tuple(periods),
         grid=grid,
+        period_fractions=(),
         day_count=ts.day_count,
         frequency=ts.frequency,
         maturity=ts.maturity_date,
     )
+    # Coupon amounts do not depend on settlement, so compute them once per schedule.
+    fractions = tuple(sched.fraction(p.start, p.end) for p in periods)
+    return Schedule(sched.bond_id, sched.periods, sched.grid, fractions, sched.day_count, sched.frequency, sched.maturity)
