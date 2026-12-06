@@ -1,9 +1,10 @@
-.venv
 .git
+.venv
+**/node_modules
+dashboard/dist
+kernel/target
 out
-__pycache__
-.pytest_cache
-.hypothesis
+**/__pycache__
 .mypy_cache
 .ruff_cache
-node_modules
+.hypothesis

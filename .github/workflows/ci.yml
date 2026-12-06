@@ -50,6 +50,22 @@ jobs:
       - run: cargo clippy --release -- -D warnings
       - run: cargo test --release
 
+  dashboard:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - run: npm install -g pnpm@11.17.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
   docker:
     runs-on: ubuntu-24.04
     steps:

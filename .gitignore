@@ -8,3 +8,5 @@ out/
 .ruff_cache/
 kernel/target/
 *.so
+dashboard/node_modules/
+dashboard/dist/

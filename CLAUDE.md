@@ -70,3 +70,7 @@ Decision log, deferred features and conventions for this repo. Read before askin
 - Errors: BondPricerError and ValueError become 422 with the engine message, unknown ids 404, a missing CPI month stays an error (no fallback).
 - Metrics: hand-written Prometheus text (counter by matched route template, histogram, in-flight gauge); no client library.
 - `python -m bondpricer serve`, `make serve`; static dashboard mounted from BONDPRICER_STATIC when set (P8).
+
+## P8 decisions (2026-12-06)
+- Dashboard: React 19 + Vite 8 + TypeScript (strict), no chart or UI library; charts are hand-written SVG (two fewer dependencies, inspectable). Views: Book (batch priced, sortable, error rows), Bond (price-yield, key-rate durations, cash flows), Curves (three interpolators), Elasticity (FE vs pooled, quote, calibration). Served by FastAPI from BONDPRICER_STATIC; Docker has a Node stage producing dist/.
+- Verified in the browser pane against the live service, no console errors. vitest covers formatting; tsc strict is the type gate. Deferred (not rejected): eslint config, component tests with a DOM environment, benchmarks page.

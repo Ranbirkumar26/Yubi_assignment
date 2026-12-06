@@ -264,6 +264,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                 "curve_id": cid,
                 "valuation_date": curve.valuation_date,
                 "interpolation": curve.kind.value,
+                "quotes": {"tenors": tenors, "par_rates": repo.curve_quotes[cid][1]},
                 "points": [
                     {
                         "t": t,
