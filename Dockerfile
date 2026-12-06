@@ -24,6 +24,8 @@ COPY dashboard ./
 RUN pnpm build
 
 FROM python:3.12.13-slim-bookworm
+# Links the GHCR package to this repo so it inherits the repo's public visibility.
+LABEL org.opencontainers.image.source="https://github.com/Ranbirkumar26/Yubi_assignment"
 COPY --from=ghcr.io/astral-sh/uv:0.11.4 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
 WORKDIR /app

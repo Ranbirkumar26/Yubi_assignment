@@ -74,3 +74,45 @@ jobs:
         run: |
           docker build -t bondpricer .
           docker run --rm bondpricer
+
+  # Prebuilt image so `make run` does not compile Rust and the dashboard on a cold machine.
+  # Each architecture builds on a native runner (no QEMU), then a manifest joins them.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, rust, dashboard, docker]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push the per-architecture image
+        run: |
+          IMG=ghcr.io/ranbirkumar26/yubi-bond
+          docker build -t $IMG:${{ github.sha }}-${{ matrix.arch }} .
+          docker push $IMG:${{ github.sha }}-${{ matrix.arch }}
+
+  manifest:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Publish multi-arch tags
+        run: |
+          IMG=ghcr.io/ranbirkumar26/yubi-bond
+          for tag in latest ${{ github.sha }}; do
+            docker buildx imagetools create -t $IMG:$tag \
+              $IMG:${{ github.sha }}-amd64 $IMG:${{ github.sha }}-arm64
+          done

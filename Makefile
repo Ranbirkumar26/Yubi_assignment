@@ -1,9 +1,16 @@
 IMAGE ?= bondpricer
+REMOTE ?= ghcr.io/ranbirkumar26/yubi-bond:latest
 
-.PHONY: serve run test bench local-run docker-test gen kernel test-all
+.PHONY: serve run run-build test bench local-run docker-test gen kernel test-all
 
-# Single command: build the pinned image and run the full pipeline on sample data.
+# Single command. Pulls the image CI built from this repo (fast on a cold machine); if the pull
+# fails (offline, package private, no matching arch) it builds from source instead.
 run:
+	docker pull $(REMOTE) && docker tag $(REMOTE) $(IMAGE) || docker build -t $(IMAGE) .
+	docker run --rm $(IMAGE)
+
+# Always build from source (about 6 minutes cold: Rust toolchain and dashboard stages).
+run-build:
 	docker build -t $(IMAGE) .
 	docker run --rm $(IMAGE)
 
