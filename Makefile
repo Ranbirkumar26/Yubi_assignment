@@ -1,11 +1,16 @@
 IMAGE ?= bondpricer
 
-.PHONY: run test bench local-run docker-test gen kernel test-all
+.PHONY: serve run test bench local-run docker-test gen kernel test-all
 
 # Single command: build the pinned image and run the full pipeline on sample data.
 run:
 	docker build -t $(IMAGE) .
 	docker run --rm $(IMAGE)
+
+# API (and dashboard once built) on http://localhost:8000; docs at /docs.
+serve:
+	docker build -t $(IMAGE) .
+	docker run --rm -p 8000:8000 $(IMAGE) python -m bondpricer serve --host 0.0.0.0
 
 docker-test:
 	docker build -t $(IMAGE) .

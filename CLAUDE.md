@@ -62,3 +62,11 @@ Decision log, deferred features and conventions for this repo. Read before askin
 - Quoting: maximise m * P(fill|m) (log-concave, golden section); client-cluster bootstrap CI; the markup is withheld unless the slope is negative in at least 97.5% of resamples. Holdout: log loss, Brier and equal-count calibration bins vs base rate.
 - The original pooled `fit_demand_elasticity` stays as the RFQ-CSV baseline used by `run`; `quote` and the `all` pipeline add the panel analysis.
 - Deferred (not rejected): empirical-Bayes partial pooling of segment elasticities; per-client heterogeneous elasticity; using real RFQ data (none available, generator only).
+
+## P7 decisions (2026-12-06)
+- Service: FastAPI 0.165.2 + uvicorn 0.55.0 (httpx dev only for TestClient). Handlers are sync `def` so Starlette's thread pool runs them and the kernels release the GIL; concurrency invariant tested (16 threads equal sequential, bitwise).
+- State: in-memory `Repository` loaded from `data/` (override with BONDPRICER_DATA), curves content-addressed by sha256 of quotes so bootstrap is idempotent. Postgres persistence stays deferred.
+- Dispatch on `instrument_type`: FIXED via the batch engine, FRN via `value_frn` (+ `margin_shift_bps`, `curve_discount_margin_bps` when a price is given; the solver's additive coupon shift is negative for a below-par quote, so the DM is its mirror), ILB via real-yield/real-price quote. Batch endpoint is fixed-rate only and says so (422).
+- Errors: BondPricerError and ValueError become 422 with the engine message, unknown ids 404, a missing CPI month stays an error (no fallback).
+- Metrics: hand-written Prometheus text (counter by matched route template, histogram, in-flight gauge); no client library.
+- `python -m bondpricer serve`, `make serve`; static dashboard mounted from BONDPRICER_STATIC when set (P8).

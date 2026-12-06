@@ -4,10 +4,14 @@ version = "1.0.0"
 description = "Deterministic, vectorized bond pricing engine with exact day-count and schedule handling"
 requires-python = "==3.12.*"
 dependencies = [
+    # HTTP service layer; reuses the pydantic term-sheet models for request validation
+    "fastapi==0.165.2",
     # float64 vectorized cash-flow matrix pricing; the only numeric dependency
     "numpy==2.2.6",
     # strict term-sheet validation with typed errors
     "pydantic==2.11.7",
+    # ASGI server for `python -m bondpricer serve` (no extras: no uvloop/httptools build needs)
+    "uvicorn==0.55.0",
 ]
 
 [dependency-groups]
@@ -20,6 +24,8 @@ dev = [
     "mypy==2.4.1",
     "quantlib==1.44",
     "maturin==1.16.0",
+    # required by fastapi.testclient
+    "httpx==0.29.0",
 ]
 
 [build-system]

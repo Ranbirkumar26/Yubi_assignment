@@ -1,4 +1,4 @@
-"""Command line entry point: run | gen | bench | validate | quote | all."""
+"""Command line entry point: run | gen | bench | validate | quote | serve | all."""
 
 from __future__ import annotations
 
@@ -113,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data", type=Path, required=True)
     p = sub.add_parser("bench")
     p.add_argument("--bonds", type=int, default=20000)
+    p = sub.add_parser("serve")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
     p = sub.add_parser("quote")
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--rfq", type=int, default=20000)
@@ -129,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote dataset seed={a.seed} to {a.out}")
     elif a.cmd == "validate":
         print(json.dumps(cmd_validate(a.data), indent=1))
+    elif a.cmd == "serve":
+        import uvicorn  # imported lazily so the batch CLI does not pay for the web stack
+
+        from bondpricer.service import create_app
+
+        uvicorn.run(create_app(), host=a.host, port=a.port, log_level="info")
     elif a.cmd == "quote":
         print(json.dumps(cmd_quote(a.seed, a.rfq, a.boot), indent=1))
     elif a.cmd == "bench":
