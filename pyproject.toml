@@ -19,6 +19,7 @@ dev = [
     "ruff==0.17.6",
     "mypy==2.4.1",
     "quantlib==1.44",
+    "maturin==1.16.0",
 ]
 
 [build-system]
@@ -46,3 +47,8 @@ python_version = "3.12"
 strict = true
 files = ["src/bondpricer"]
 plugins = ["pydantic.mypy"]
+
+# The compiled extension ships no stubs; its surface is wrapped (and typed) in pricing/backend.py.
+[[tool.mypy.overrides]]
+module = "bondpricer_core"
+ignore_missing_imports = true

@@ -6,17 +6,49 @@ on:
 
 jobs:
   python:
+    # Runs the full suite twice: once on the NumPy reference backend, once on the Rust kernel.
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        backend: [numpy, rust]
+    env:
+      BONDPRICER_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.4"
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.backend == 'rust'
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.backend == 'rust'
+        with:
+          workspaces: kernel
       - run: uv sync --frozen
+      - name: Build the Rust extension into the project environment
+        if: matrix.backend == 'rust'
+        run: uv run maturin develop --release -m kernel/Cargo.toml
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+
+  rust:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: kernel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kernel
+      - run: cargo fmt --check
+      - run: cargo clippy --release -- -D warnings
+      - run: cargo test --release
 
   docker:
     runs-on: ubuntu-24.04

@@ -22,15 +22,18 @@ Conventions (documented because they are what a defence will probe):
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property, lru_cache
 
 import numpy as np
+from numpy.typing import NDArray
 
 from bondpricer.conventions.calendars import get_calendar
 from bondpricer.errors import PricingError
 from bondpricer.instruments.fixed import StubCompounding, TermSheet
-from bondpricer.instruments.schedule import Schedule
+from bondpricer.instruments.schedule import Schedule, build_schedule
 from bondpricer.types import FloatArray
 
 
@@ -49,19 +52,66 @@ class Scenario:
     simple_w: float = 0.0
 
 
-def _live_periods(sched: Schedule, settlement: date) -> int:
-    for i, p in enumerate(sched.periods):
-        if p.end > settlement:
-            return i
-    raise PricingError(f"{sched.bond_id}: settlement {settlement} is on or after maturity")
+@dataclass(frozen=True)
+class CashPlan:
+    """Settlement-independent cash-flow arrays of a term sheet, built once and sliced per request.
+
+    Everything that depends on the settlement date (first live period, stub exponent, accrued,
+    ex-coupon) is cheap scalar work on top of these arrays; building them per request was the
+    dominant Python cost of the batch engine.
+    """
+
+    ends: tuple[date, ...]
+    pay_dates: tuple[date, ...]
+    coupon: FloatArray  # per period, per 100 of original face
+    base_cash: FloatArray  # coupon + scheduled amortisation at par
+    maturity_cash: FloatArray  # base_cash with the final principal at the redemption price
+    outstanding: FloatArray  # fraction of original face at period start
+    call_final: dict[int, tuple[date, float]]  # period index -> (call date, final-period cash at call)
 
 
-def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Scenario]:
+@lru_cache(maxsize=65536)
+def cash_plan(ts: TermSheet) -> CashPlan:
+    sched = build_schedule(ts)
+    periods = sched.periods
+    coupon = np.asarray(
+        [p.rate * p.outstanding * 100.0 * f for p, f in zip(periods, sched.period_fractions, strict=True)]
+    )
+    amort_par = np.asarray([p.amort * 100.0 for p in periods])
+    outstanding = np.asarray([p.outstanding for p in periods])
+    base_cash = coupon + amort_par
+    maturity_cash = base_cash.copy()
+    # At maturity the amortisation entry is the whole remainder, redeemed at the redemption price.
+    maturity_cash[-1] = coupon[-1] + periods[-1].amort * ts.redemption_price
+    period_end_idx = {p.end: i for i, p in enumerate(periods)}
+    call_final: dict[int, tuple[date, float]] = {}
+    for call in ts.calls:
+        idx = period_end_idx[call.date]
+        p = periods[idx]
+        call_final[idx] = (call.date, coupon[idx] + p.amort * 100.0 + (p.outstanding - p.amort) * call.price)
+    return CashPlan(
+        tuple(p.end for p in periods),
+        tuple(p.pay for p in periods),
+        coupon,
+        base_cash,
+        maturity_cash,
+        outstanding,
+        call_final,
+    )
+
+
+def build_scenarios(
+    ts: TermSheet, sched: Schedule, settlement: date, plan: CashPlan | None = None
+) -> list[Scenario]:
+    """Redemption scenarios at `settlement`.  Batch callers pass a prebuilt `plan` so the term
+    sheet is hashed once per distinct bond instead of once per request."""
     if settlement < ts.issue_date:
         raise PricingError(f"{ts.bond_id}: settlement {settlement} precedes issue {ts.issue_date}")
-    first = _live_periods(sched, settlement)
-    periods = sched.periods
-    live = periods[first]
+    plan = plan or cash_plan(ts)
+    first = bisect_right(plan.ends, settlement)  # first period whose end is after settlement
+    if first == len(plan.ends):
+        raise PricingError(f"{sched.bond_id}: settlement {settlement} is on or after maturity")
+    live = sched.periods[first]
     f = sched.frequency
     # Raw flows are per 100 of ORIGINAL face; dividing by the outstanding fraction
     # at settlement re-bases them to per 100 of face outstanding at settlement.
@@ -81,52 +131,23 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
 
     simple = ts.stub_compounding is StubCompounding.SIMPLE
     simple_w = w if simple else 0.0
+    offset = 0.0 if simple else w
 
-    def flows_through(last_idx: int, final_price: float) -> tuple[list[float], list[float], list[date]]:
-        cash, expo, pays = [], [], []
-        for j in range(first, last_idx + 1):
-            p = periods[j]
-            coupon = p.rate * p.outstanding * 100.0 * sched.period_fractions[j]
-            if ex_coupon and j == first:
-                coupon = 0.0
-            if j == last_idx:
-                # Scheduled amortisation at par plus the balance left after it at the
-                # final price (redemption price at maturity, call price on a call date).
-                principal = p.amort * 100.0 + (p.outstanding - p.amort) * final_price
-                if last_idx == len(periods) - 1:
-                    principal = p.amort * final_price  # maturity: amort is the whole remainder
-            else:
-                principal = p.amort * 100.0
-            cash.append((coupon + principal) / rebase)
-            expo.append(float(j - first) if simple else w + (j - first))
-            pays.append(p.pay)
-        return expo, cash, pays
+    def scenario(label: str, last: int, cash: FloatArray) -> Scenario:
+        cash = cash / rebase
+        if ex_coupon:
+            cash[0] -= plan.coupon[first] / rebase
+        expo = np.arange(last - first + 1, dtype=np.float64) + offset
+        return Scenario(label, f, expo, cash, plan.pay_dates[first : last + 1], accrued, simple_w)
 
-    scenarios: list[Scenario] = []
-    expo, cash, pays = flows_through(len(periods) - 1, ts.redemption_price)
-    scenarios.append(
-        Scenario("MATURITY", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued, simple_w)
-    )
-
-    period_end_idx = {p.end: i for i, p in enumerate(periods)}
-    for call in ts.calls:
-        if call.date <= settlement:
+    last_idx = len(plan.ends) - 1
+    scenarios = [scenario("MATURITY", last_idx, plan.maturity_cash[first:])]
+    for idx, (call_date, final_cash) in plan.call_final.items():
+        if call_date <= settlement or idx < first:
             continue
-        idx = period_end_idx[call.date]
-        if idx < first:
-            continue
-        expo, cash, pays = flows_through(idx, call.price)
-        scenarios.append(
-            Scenario(
-                f"CALL@{call.date.isoformat()}",
-                f,
-                np.asarray(expo),
-                np.asarray(cash),
-                tuple(pays),
-                accrued,
-                simple_w,
-            )
-        )
+        cash = plan.base_cash[first : idx + 1].copy()
+        cash[-1] = final_cash
+        scenarios.append(scenario(f"CALL@{call_date.isoformat()}", idx, cash))
     return scenarios
 
 
@@ -140,12 +161,21 @@ class Kernel:
 
 @dataclass(frozen=True)
 class Rows:
-    """Padded scenario matrices, one row per scenario."""
+    """Padded scenario matrices, one row per scenario, plus true row lengths for the CSR view."""
 
     expo: FloatArray
     cash: FloatArray
     freq: FloatArray
     simple_w: FloatArray
+    lengths: NDArray[np.int64]
+
+    @cached_property
+    def csr(self) -> tuple[FloatArray, FloatArray, NDArray[np.int64]]:
+        """Flat (expo, cash) with per-row offsets: no padding, for the compiled backend."""
+        m = self.cash.shape[1]
+        mask = np.arange(m)[None, :] < self.lengths[:, None]
+        offsets = np.concatenate([[0], np.cumsum(self.lengths)]).astype(np.int64)
+        return np.ascontiguousarray(self.expo[mask]), np.ascontiguousarray(self.cash[mask]), offsets
 
 
 def evaluate(y: FloatArray, rows: Rows) -> Kernel:
@@ -192,4 +222,5 @@ def pad_rows(scenarios: list[Scenario]) -> Rows:
         cash[i, :k] = s.cash
         freq[i] = s.freq
         simple_w[i] = s.simple_w
-    return Rows(expo, cash, freq, simple_w)
+    lengths = np.asarray([len(s.cash) for s in scenarios], dtype=np.int64)
+    return Rows(expo, cash, freq, simple_w, lengths)

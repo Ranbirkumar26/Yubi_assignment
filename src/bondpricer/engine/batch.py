@@ -20,12 +20,11 @@ import numpy as np
 
 from bondpricer.errors import BondPricerError, ConvergenceError, PricingError
 from bondpricer.instruments.fixed import TermSheet
-from bondpricer.instruments.schedule import build_schedule
+from bondpricer.instruments.schedule import Schedule, build_schedule
 from bondpricer.market.curve import DiscountCurve
-from bondpricer.pricing.kernel import Rows, Scenario, build_scenarios, evaluate, pad_rows
-from bondpricer.pricing.solver import rtsafe_decreasing
+from bondpricer.pricing import backend
+from bondpricer.pricing.kernel import CashPlan, Scenario, build_scenarios, cash_plan, pad_rows
 from bondpricer.pricing.zspread import solve_zspread
-from bondpricer.types import BoolArray, FloatArray
 
 CHUNK_ROWS = 4096
 
@@ -70,21 +69,6 @@ class _Row:
     target_or_yield: float  # dirty target (price mode) or yield (yield mode)
 
 
-def _solve_chunk_yields(tgt: FloatArray, mode_price: BoolArray, rows: Rows) -> tuple[FloatArray, BoolArray]:
-    """Yields per row: solved from the dirty-price target in price mode, passed through otherwise."""
-    y: FloatArray = tgt.copy()
-    ok: BoolArray = np.ones(len(tgt), dtype=bool)
-    if not mode_price.any():
-        return y, ok
-
-    def func(x: FloatArray) -> tuple[FloatArray, FloatArray]:
-        kx = evaluate(x, rows)
-        return kx.dirty - np.where(mode_price, tgt, 0.0), kx.d1
-
-    solved, conv = rtsafe_decreasing(func, np.full(len(tgt), 0.05), f_tol=1e-12 * np.maximum(1.0, tgt))
-    return np.where(mode_price, solved, tgt), np.where(mode_price, conv, True)
-
-
 def price_book(
     termsheets: dict[str, TermSheet],
     requests: list[Request],
@@ -92,6 +76,8 @@ def price_book(
 ) -> list[Result]:
     results = [Result(r.bond_id, r.settlement) for r in requests]
     rows: list[_Row] = []
+    # Resolve schedule and cash plan once per distinct bond; both caches hash the whole term sheet.
+    prepared: dict[str, tuple[Schedule, CashPlan]] = {}
     for i, req in enumerate(requests):
         try:
             ts = termsheets.get(req.bond_id)
@@ -101,7 +87,10 @@ def price_book(
                 raise PricingError("yield must be finite")
             if req.clean_price is not None and not (np.isfinite(req.clean_price) and req.clean_price > 0):
                 raise PricingError("clean price must be finite and positive")
-            scenarios = build_scenarios(ts, build_schedule(ts), req.settlement)
+            if req.bond_id not in prepared:
+                prepared[req.bond_id] = (build_schedule(ts), cash_plan(ts))
+            sched, plan = prepared[req.bond_id]
+            scenarios = build_scenarios(ts, sched, req.settlement, plan)
         except BondPricerError as exc:
             results[i].error = str(exc)
             continue
@@ -130,8 +119,8 @@ def price_book(
         mode_price = np.asarray([r.mode_price for r in chunk])
         tgt = np.asarray([r.target_or_yield for r in chunk])
 
-        y, ok = _solve_chunk_yields(tgt, mode_price, rows_m)
-        kr = evaluate(y, rows_m)
+        y, ok = backend.solve_yields(tgt, mode_price, rows_m)
+        kr = backend.evaluate(y, rows_m)
         pos = np.asarray(idx)
         row_y[pos], row_dirty[pos] = y, kr.dirty
         row_d1[pos], row_d2[pos], row_mac[pos], row_ok[pos] = kr.d1, kr.d2, kr.mac_num, ok

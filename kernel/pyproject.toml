@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "bondpricer-core"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Compiled numeric kernel for bondpricer (optional; NumPy fallback exists)"
+dependencies = ["numpy==2.2.6"]
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+module-name = "bondpricer_core"

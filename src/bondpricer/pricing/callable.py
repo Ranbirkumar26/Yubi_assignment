@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 
 import numpy as np
 
@@ -21,9 +22,11 @@ from bondpricer.errors import ConvergenceError, PricingError
 from bondpricer.instruments.fixed import TermSheet
 from bondpricer.instruments.schedule import build_schedule
 from bondpricer.market.curve import DiscountCurve
+from bondpricer.pricing import backend
 from bondpricer.pricing.hullwhite import Exercise, Lattice, time_grid
 from bondpricer.pricing.kernel import build_scenarios
 from bondpricer.risk.sensitivities import ShiftedCurve
+from bondpricer.types import FloatArray
 
 DEFAULT_STEPS_PER_YEAR = 48
 
@@ -43,10 +46,17 @@ class OptionBondValue:
 
 @dataclass(frozen=True)
 class _Prepared:
-    lattice: Lattice
+    times: FloatArray
+    a: float
+    sigma: float
     cash: dict[int, float]
     exercise: dict[int, Exercise]
     accrued: float
+
+    @cached_property
+    def lattice(self) -> Lattice:
+        """Python lattice, built only for the NumPy backend (the Rust one builds its own)."""
+        return Lattice.build(self.times, self.a, self.sigma)
 
 
 def _prepare(
@@ -74,7 +84,7 @@ def _prepare(
     for t, c in zip(pay_t, sc.cash, strict=True):
         cash[index[t]] = cash.get(index[t], 0.0) + float(c)
     exercise = {index[t]: ex for t, ex in options.items()}
-    return _Prepared(Lattice.build(times, a, sigma), cash, exercise, sc.accrued)
+    return _Prepared(times, a, sigma, cash, exercise, sc.accrued)
 
 
 def _shifted(curve: DiscountCurve, shift: float) -> DiscountCurve:
@@ -82,9 +92,15 @@ def _shifted(curve: DiscountCurve, shift: float) -> DiscountCurve:
 
 
 def _value(prep: _Prepared, curve: DiscountCurve, shift: float) -> OptionBondValue:
-    alpha = prep.lattice.calibrate(lambda t: _shifted(curve, shift).df(t))
-    dirty = prep.lattice.price(alpha, prep.cash, prep.exercise)
-    straight = prep.lattice.price(alpha, prep.cash)
+    shifted = _shifted(curve, shift)
+    if backend.active() == "rust":
+        dirty, straight = backend.hw_value(
+            prep.times, prep.a, prep.sigma, shifted.df(prep.times), prep.cash, prep.exercise
+        )
+    else:
+        alpha = prep.lattice.calibrate(shifted.df)
+        dirty = prep.lattice.price(alpha, prep.cash, prep.exercise)
+        straight = prep.lattice.price(alpha, prep.cash)
     return OptionBondValue(dirty, dirty - prep.accrued, prep.accrued, straight)
 
 
