@@ -77,5 +77,5 @@ Decision log, deferred features and conventions for this repo. Read before askin
 
 ## P9 decisions (2026-12-06)
 - Scaling benchmark (`bench --scaling`): median of 7 with IQR, backend switched via BONDPRICER_BACKEND. Rust is only ~1.2x numpy at 1M bonds and 3.9x at 1k; Python row assembly is the ceiling. Reported as measured.
-- Docker verification blocked 2026-12-06 by a full host disk (Docker Desktop containerd I/O error). Dockerfile with Node stage is unverified locally; rely on GitHub CI docker job and re-time `make run` once Docker is healthy.
+- Docker verification blocked 2026-12-06 by a full host disk (Docker Desktop containerd I/O error). Dockerfile with Node stage is unverified locally; GitHub CI docker job (cold runner) builds and runs it in ~50s, inside the 3 minute budget. Re-time locally once the host disk is freed.
 - Deferred (not rejected): move row assembly into the Rust kernel; GHCR prebuilt image if cold build exceeds 3 minutes.

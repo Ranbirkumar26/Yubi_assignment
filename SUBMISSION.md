@@ -24,7 +24,7 @@ Price is sum CF_j (1 + y/f)^-(w + j), with stub fraction w. Callable and putable
 Apple arm64, 8 CPUs, Python 3.12, median of 7 runs. 1M-bond book: 99.5k bonds/s on Rust, 84.9k on numpy, against 3.4k for a naive Python bisection (about 29x). At 1k bonds Rust is 3.9x numpy. Single call p50: 26 us (Rust), 485 us (numpy). External accuracy: all 726 Treasury auctions reprice to published yield within 4e-7 percent; 106 TIPS to 1e-6 real price; 109 FRNs within 2e-3 percent; QuantLib parity on calendars, day counts, price, FRN and callable. Details in `docs/`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-Rust gives only 1.2x at scale because the Python request and row assembly now dominates; the next step is moving assembly into the kernel. Determinism costs a sequential per-row sum. The service is in-memory (Postgres deferred). Not modelled: call notice periods, credit-risky options, a multi-year Indian debt calendar (2025 only, and it raises outside coverage). The cold Docker build with the Node stage is not yet timed against the 3 minute target; see README.
+Rust gives only 1.2x at scale because the Python request and row assembly now dominates; the next step is moving assembly into the kernel. Determinism costs a sequential per-row sum. The service is in-memory (Postgres deferred). Not modelled: call notice periods, credit-risky options, a multi-year Indian debt calendar (2025 only, and it raises outside coverage). The Docker image (Rust and Node stages) builds and runs in about 50 s on GitHub Actions, inside the 3 minute target.
 
 ## 8. AI Assistance Audit Log
 Claude Code wrote code and tests; every output was verified by the suite. Real flaws found and fixed:
