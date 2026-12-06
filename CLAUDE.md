@@ -26,3 +26,9 @@ Decision log, deferred features and conventions for this repo. Read before askin
 - Ex-coupon: N business days before the payment date; accrued turns negative, live coupon excluded.
 - Curves: three interpolators (log-linear DF, linear zero, monotone convex per Hagan-West); global Newton bootstrap so non-local interpolators reprice all quotes; multi-curve via IborSwapQuote on a separate discount curve.
 - Key-rate durations: tent bumps on zero rates with Z-spread fixed; they partition unity so the sum equals effective duration.
+
+## P2 decisions (2026-12-06)
+- Validation anchors: TreasuryDirect auction snapshots (726 notes/bonds, 2018-2026, `data/market/`, fetched by `scripts/fetch_treasury.py`, tests never hit the network), QuantLib 1.44 parity (dev only), hand-checkable golden cases.
+- Found by repricing reopenings: Treasury discounts the fractional first period with simple interest (31 CFR 356 App. B). Added `TermSheet.stub_compounding` (COMPOUND default = street/ICMA, SIMPLE = Treasury). With SIMPLE all 726 auctions match published yield to 4e-7 pct; with COMPOUND 25 miss by up to 1e-3 pct (negative control test keeps this honest).
+- Yield time is measured on unadjusted accrual dates; QuantLib measures it to the adjusted payment date. Parity tests set QuantLib paymentConvention to Unadjusted and document why.
+- Known, quantified convention difference: 30/360 US settling on the 31st (stub = 225/360 here, 224/360 in QuantLib = 1 - accrued). About 1e-4 of price on those dates only.

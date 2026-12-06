@@ -9,6 +9,10 @@ Conventions (documented because they are what a defence will probe):
   business-day adjusted pay date only affects curve discounting.  A coupon
   whose accrual ends on or before settlement belongs to the seller and the
   accrued of the next period starts from zero, so no coupon is double counted.
+* StubCompounding.SIMPLE (US Treasury, 31 CFR 356 App. B) discounts the fractional first
+  period with simple interest: P_dirty = [sum_j CF_j / (1 + y/f)^j] / (1 + w*y/f).  Verified
+  against TreasuryDirect auction prices to 6 decimals; it differs from the compound form
+  only inside a coupon period (w strictly between 0 and 1).
 * Prices are quoted per 100 of the face outstanding at settlement.
 * Ex-coupon (ex_coupon_days > 0): from the ex date the live coupon is excluded, accrued turns negative.
 * The kernel accumulates column by column in a fixed left-to-right order.  Padding
@@ -25,7 +29,7 @@ import numpy as np
 
 from bondpricer.conventions.calendars import get_calendar
 from bondpricer.errors import PricingError
-from bondpricer.instruments.fixed import TermSheet
+from bondpricer.instruments.fixed import StubCompounding, TermSheet
 from bondpricer.instruments.schedule import Schedule
 from bondpricer.types import FloatArray
 
@@ -40,6 +44,9 @@ class Scenario:
     cash: FloatArray  # (m,) cash flows per 100 outstanding at settlement
     pay_dates: tuple[date, ...]
     accrued: float  # per 100 outstanding at settlement
+    # Fractional first period w for SIMPLE stub compounding (expo then holds whole periods j);
+    # 0.0 selects plain compounding where expo already includes w.
+    simple_w: float = 0.0
 
 
 def _live_periods(sched: Schedule, settlement: date) -> int:
@@ -72,6 +79,9 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
     else:
         accrued = live.rate * 100.0 * sched.fraction(live.start, settlement)
 
+    simple = ts.stub_compounding is StubCompounding.SIMPLE
+    simple_w = w if simple else 0.0
+
     def flows_through(last_idx: int, final_price: float) -> tuple[list[float], list[float], list[date]]:
         cash, expo, pays = [], [], []
         for j in range(first, last_idx + 1):
@@ -88,13 +98,15 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
             else:
                 principal = p.amort * 100.0
             cash.append((coupon + principal) / rebase)
-            expo.append(w + (j - first))
+            expo.append(float(j - first) if simple else w + (j - first))
             pays.append(p.pay)
         return expo, cash, pays
 
     scenarios: list[Scenario] = []
     expo, cash, pays = flows_through(len(periods) - 1, ts.redemption_price)
-    scenarios.append(Scenario("MATURITY", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued))
+    scenarios.append(
+        Scenario("MATURITY", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued, simple_w)
+    )
 
     period_end_idx = {p.end: i for i, p in enumerate(periods)}
     for call in ts.calls:
@@ -106,7 +118,13 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
         expo, cash, pays = flows_through(idx, call.price)
         scenarios.append(
             Scenario(
-                f"CALL@{call.date.isoformat()}", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued
+                f"CALL@{call.date.isoformat()}",
+                f,
+                np.asarray(expo),
+                np.asarray(cash),
+                tuple(pays),
+                accrued,
+                simple_w,
             )
         )
     return scenarios
@@ -120,40 +138,58 @@ class Kernel:
     mac_num: FloatArray  # sum(pv * exponent)
 
 
-def evaluate(
-    y: FloatArray,
-    expo: FloatArray,
-    cash: FloatArray,
-    freq: FloatArray,
-) -> Kernel:
-    """Dirty price and analytic derivatives for rows of padded (n, m) matrices."""
+@dataclass(frozen=True)
+class Rows:
+    """Padded scenario matrices, one row per scenario."""
+
+    expo: FloatArray
+    cash: FloatArray
+    freq: FloatArray
+    simple_w: FloatArray
+
+
+def evaluate(y: FloatArray, rows: Rows) -> Kernel:
+    """Dirty price and analytic derivatives for rows of padded (n, m) matrices.
+
+    With g = 1 + w*y/f (w = 0 for compounding rows, so g == 1 exactly and the formulas
+    collapse to the plain compound case bit for bit): P = D / g, where D is the compound sum.
+    """
+    expo, cash, freq = rows.expo, rows.cash, rows.freq
     n, m = cash.shape
     base = 1.0 + y / freq
     with np.errstate(all="ignore"):
         lb = np.log(base)
-        p = np.zeros(n)
+        d = np.zeros(n)
         s1 = np.zeros(n)
         s2 = np.zeros(n)
         for j in range(m):
             e = expo[:, j]
             pv = cash[:, j] * np.exp(-e * lb)
-            p += pv
+            d += pv
             s1 += pv * e
             s2 += pv * (e * (e + 1.0))
         d1 = -s1 / (freq * base)
         d2 = s2 / (freq * freq * base * base)
-    return Kernel(p, d1, d2, s1)
+        g = 1.0 + rows.simple_w * y / freq
+        gp = rows.simple_w / freq
+        p = d / g
+        dp = d1 / g - d * gp / (g * g)
+        ddp = d2 / g - 2.0 * d1 * gp / (g * g) + 2.0 * d * gp * gp / (g * g * g)
+        mac_num = -dp * freq * base
+    return Kernel(p, dp, ddp, mac_num)
 
 
-def pad_rows(scenarios: list[Scenario]) -> tuple[FloatArray, FloatArray, FloatArray]:
+def pad_rows(scenarios: list[Scenario]) -> Rows:
     m = max(len(s.cash) for s in scenarios)
     n = len(scenarios)
     expo = np.zeros((n, m))
     cash = np.zeros((n, m))
     freq = np.empty(n)
+    simple_w = np.empty(n)
     for i, s in enumerate(scenarios):
         k = len(s.cash)
         expo[i, :k] = s.expo
         cash[i, :k] = s.cash
         freq[i] = s.freq
-    return expo, cash, freq
+        simple_w[i] = s.simple_w
+    return Rows(expo, cash, freq, simple_w)

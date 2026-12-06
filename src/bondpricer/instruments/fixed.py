@@ -25,6 +25,18 @@ class StubType(StrEnum):
     LONG = "LONG"
 
 
+class StubCompounding(StrEnum):
+    """How the fractional first period w is discounted.
+
+    COMPOUND: (1 + y/f)^w, the street/ICMA convention.
+    SIMPLE:   1 + w*y/f on the fractional piece and (1 + y/f)^j on whole periods, the
+              US Treasury convention (31 CFR 356 Appendix B).  The two agree when w is 0 or 1.
+    """
+
+    COMPOUND = "COMPOUND"
+    SIMPLE = "SIMPLE"
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -60,6 +72,7 @@ class TermSheet(_Frozen):
     redemption_price: float = Field(default=100.0, gt=0.0, le=1000.0, allow_inf_nan=False)
     # Business days before the payment date on which the bond trades ex-coupon (0 = no ex period).
     ex_coupon_days: int = Field(default=0, ge=0, le=30)
+    stub_compounding: StubCompounding = StubCompounding.COMPOUND
 
     @field_validator("frequency")
     @classmethod

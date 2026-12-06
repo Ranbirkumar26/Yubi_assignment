@@ -24,3 +24,9 @@ def solve_yield_bisect(target_dirty: float, freq: int, expo: list[float], cash: 
         else:
             hi = mid
     return 0.5 * (lo + hi)
+
+
+def dirty_price_simple(y: float, freq: int, w: float, whole: list[float], cash: list[float]) -> float:
+    """Treasury form: simple interest on the fractional first period, `whole` holds integer periods."""
+    base = 1.0 + y / freq
+    return sum(c * math.pow(base, -j) for j, c in zip(whole, cash, strict=True)) / (1.0 + w * y / freq)

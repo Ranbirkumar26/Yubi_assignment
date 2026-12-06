@@ -22,7 +22,7 @@ from bondpricer.errors import BondPricerError, ConvergenceError, PricingError
 from bondpricer.instruments.fixed import TermSheet
 from bondpricer.instruments.schedule import build_schedule
 from bondpricer.market.curve import DiscountCurve
-from bondpricer.pricing.kernel import Scenario, build_scenarios, evaluate, pad_rows
+from bondpricer.pricing.kernel import Rows, Scenario, build_scenarios, evaluate, pad_rows
 from bondpricer.pricing.solver import rtsafe_decreasing
 from bondpricer.pricing.zspread import solve_zspread
 from bondpricer.types import BoolArray, FloatArray
@@ -70,9 +70,7 @@ class _Row:
     target_or_yield: float  # dirty target (price mode) or yield (yield mode)
 
 
-def _solve_chunk_yields(
-    tgt: FloatArray, mode_price: BoolArray, expo: FloatArray, cash: FloatArray, freq: FloatArray
-) -> tuple[FloatArray, BoolArray]:
+def _solve_chunk_yields(tgt: FloatArray, mode_price: BoolArray, rows: Rows) -> tuple[FloatArray, BoolArray]:
     """Yields per row: solved from the dirty-price target in price mode, passed through otherwise."""
     y: FloatArray = tgt.copy()
     ok: BoolArray = np.ones(len(tgt), dtype=bool)
@@ -80,7 +78,7 @@ def _solve_chunk_yields(
         return y, ok
 
     def func(x: FloatArray) -> tuple[FloatArray, FloatArray]:
-        kx = evaluate(x, expo, cash, freq)
+        kx = evaluate(x, rows)
         return kx.dirty - np.where(mode_price, tgt, 0.0), kx.d1
 
     solved, conv = rtsafe_decreasing(func, np.full(len(tgt), 0.05), f_tol=1e-12 * np.maximum(1.0, tgt))
@@ -128,12 +126,12 @@ def price_book(
     for c0 in range(0, len(order), CHUNK_ROWS):
         idx = order[c0 : c0 + CHUNK_ROWS]
         chunk = [rows[k] for k in idx]
-        expo, cash, freq = pad_rows([r.scenario for r in chunk])
+        rows_m = pad_rows([r.scenario for r in chunk])
         mode_price = np.asarray([r.mode_price for r in chunk])
         tgt = np.asarray([r.target_or_yield for r in chunk])
 
-        y, ok = _solve_chunk_yields(tgt, mode_price, expo, cash, freq)
-        kr = evaluate(y, expo, cash, freq)
+        y, ok = _solve_chunk_yields(tgt, mode_price, rows_m)
+        kr = evaluate(y, rows_m)
         pos = np.asarray(idx)
         row_y[pos], row_dirty[pos] = y, kr.dirty
         row_d1[pos], row_d2[pos], row_mac[pos], row_ok[pos] = kr.d1, kr.d2, kr.mac_num, ok
