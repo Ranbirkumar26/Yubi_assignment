@@ -20,3 +20,9 @@ Decision log, deferred features and conventions for this repo. Read before askin
 ## Conventions
 - No emojis, no em dashes in docs, UI copy, commits.
 - Comments explain why, not what. ruff + mypy strict must pass; tests green at every commit.
+
+## P1 decisions (2026-12-06)
+- Calendars: TARGET and US_GOVT are rule based and match QuantLib over 2000-2045 (found and encoded: Good Friday open when on the 1st-7th, Saturday Veterans Day not observed, three one-off closures). Indian settlement holidays are data based, coverage-bounded to 2025 (NSE Clearing table); querying outside coverage raises instead of assuming "no holidays". Full multi-year RBI/NSE debt calendar is deferred.
+- Ex-coupon: N business days before the payment date; accrued turns negative, live coupon excluded.
+- Curves: three interpolators (log-linear DF, linear zero, monotone convex per Hagan-West); global Newton bootstrap so non-local interpolators reprice all quotes; multi-curve via IborSwapQuote on a separate discount curve.
+- Key-rate durations: tent bumps on zero rates with Z-spread fixed; they partition unity so the sum equals effective duration.

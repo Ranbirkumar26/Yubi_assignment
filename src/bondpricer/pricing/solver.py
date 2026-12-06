@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from bondpricer.types import FloatArray
+from bondpricer.types import BoolArray, FloatArray
 
 YIELD_LO = -0.5
 YIELD_HI = 10.0
@@ -32,7 +32,7 @@ def rtsafe_decreasing(
     hi: float = YIELD_HI,
     x_tol: float = 1e-15,
     f_tol: FloatArray | float = 1e-13,
-) -> tuple[FloatArray, FloatArray]:
+) -> tuple[FloatArray, BoolArray]:
     """Solve f(x) = 0 for strictly decreasing f. Returns (x, converged_mask)."""
     n = x0.shape[0]
     lo_a: FloatArray = np.full(n, lo)

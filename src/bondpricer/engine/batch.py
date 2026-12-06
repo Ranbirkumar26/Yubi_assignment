@@ -21,9 +21,10 @@ import numpy as np
 from bondpricer.errors import BondPricerError, ConvergenceError, PricingError
 from bondpricer.instruments.fixed import TermSheet
 from bondpricer.instruments.schedule import build_schedule
-from bondpricer.market.curve import Curve
+from bondpricer.market.curve import DiscountCurve
 from bondpricer.pricing.kernel import Scenario, build_scenarios, evaluate, pad_rows
 from bondpricer.pricing.solver import rtsafe_decreasing
+from bondpricer.pricing.zspread import solve_zspread
 from bondpricer.types import BoolArray, FloatArray
 
 CHUNK_ROWS = 4096
@@ -69,37 +70,6 @@ class _Row:
     target_or_yield: float  # dirty target (price mode) or yield (yield mode)
 
 
-def _solve_zspread(
-    rows: list[_Row], dirty: FloatArray, curve: Curve, settlements: list[date]
-) -> tuple[FloatArray, FloatArray]:
-    """Z-spread (continuous, over the zero curve) matching each row's dirty price."""
-    n = len(rows)
-    m = max(len(r.scenario.cash) for r in rows)
-    tau = np.zeros((n, m))
-    disc = np.zeros((n, m))
-    cash = np.zeros((n, m))
-    for i, (r, s) in enumerate(zip(rows, settlements, strict=True)):
-        k = len(r.scenario.cash)
-        t_pay = np.asarray([(d - curve.valuation_date).days / 365.0 for d in r.scenario.pay_dates])
-        t_set = (s - curve.valuation_date).days / 365.0
-        df = curve.df(t_pay) / curve.df(np.asarray([t_set]))[0]
-        tau[i, :k] = t_pay - t_set
-        disc[i, :k] = df
-        cash[i, :k] = r.scenario.cash
-
-    def func(z: FloatArray) -> tuple[FloatArray, FloatArray]:
-        p = np.zeros(n)
-        d = np.zeros(n)
-        for j in range(m):
-            pv = cash[:, j] * disc[:, j] * np.exp(-z * tau[:, j])
-            p += pv
-            d -= pv * tau[:, j]
-        return p - dirty, d
-
-    # tau/pay times can be negative only for coupons paid before settlement, which are excluded.
-    return rtsafe_decreasing(func, np.zeros(n), f_tol=1e-12 * np.maximum(1.0, dirty))
-
-
 def _solve_chunk_yields(
     tgt: FloatArray, mode_price: BoolArray, expo: FloatArray, cash: FloatArray, freq: FloatArray
 ) -> tuple[FloatArray, BoolArray]:
@@ -120,7 +90,7 @@ def _solve_chunk_yields(
 def price_book(
     termsheets: dict[str, TermSheet],
     requests: list[Request],
-    curve: Curve | None = None,
+    curve: DiscountCurve | None = None,
 ) -> list[Result]:
     results = [Result(r.bond_id, r.settlement) for r in requests]
     rows: list[_Row] = []
@@ -169,9 +139,17 @@ def price_book(
         row_d1[pos], row_d2[pos], row_mac[pos], row_ok[pos] = kr.d1, kr.d2, kr.mac_num, ok
 
         if curve is not None:
-            dirty_for_z = kr.dirty
-            z, zok = _solve_zspread(chunk, dirty_for_z, curve, [results[r.req_idx].settlement for r in chunk])
-            row_z[pos] = np.where(zok, z * 1e4, np.nan)
+            # Only the to-maturity row feeds the reported spread, so skip option scenarios.
+            sel = [i for i, r in enumerate(chunk) if r.scenario.label == "MATURITY"]
+            if sel:
+                z, zok = solve_zspread(
+                    [chunk[i].scenario.cash for i in sel],
+                    [chunk[i].scenario.pay_dates for i in sel],
+                    [results[chunk[i].req_idx].settlement for i in sel],
+                    kr.dirty[sel],
+                    curve,
+                )
+                row_z[pos[sel]] = np.where(zok, z * 1e4, np.nan)
 
     by_req: dict[int, list[int]] = {}
     for k, r in enumerate(rows):

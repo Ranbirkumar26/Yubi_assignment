@@ -93,6 +93,11 @@ def build_schedule(ts: TermSheet) -> Schedule:
         if bad:
             raise ScheduleError(f"{ts.bond_id}: {label} date(s) {bad} are not coupon period ends")
 
+    if ts.ex_coupon_days:
+        for s, e in zip(starts, ends, strict=True):
+            ex = cal.advance_business_days(cal.adjust(e, ts.bdc), -ts.ex_coupon_days)
+            if ex <= s:
+                raise ScheduleError(f"{ts.bond_id}: ex-coupon date {ex} falls on or before period start {s}")
     periods: list[Period] = []
     outstanding = 1.0
     for s, e in zip(starts, ends, strict=True):

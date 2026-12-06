@@ -58,6 +58,8 @@ class TermSheet(_Frozen):
     amortization: tuple[AmortStep, ...] = ()
     calls: tuple[CallStep, ...] = ()
     redemption_price: float = Field(default=100.0, gt=0.0, le=1000.0, allow_inf_nan=False)
+    # Business days before the payment date on which the bond trades ex-coupon (0 = no ex period).
+    ex_coupon_days: int = Field(default=0, ge=0, le=30)
 
     @field_validator("frequency")
     @classmethod

@@ -10,6 +10,7 @@ Conventions (documented because they are what a defence will probe):
   whose accrual ends on or before settlement belongs to the seller and the
   accrued of the next period starts from zero, so no coupon is double counted.
 * Prices are quoted per 100 of the face outstanding at settlement.
+* Ex-coupon (ex_coupon_days > 0): from the ex date the live coupon is excluded, accrued turns negative.
 * The kernel accumulates column by column in a fixed left-to-right order.  Padding
   columns hold exactly 0.0, and x + 0.0 == x, so a bond's price is bitwise
   independent of the batch width and composition.
@@ -22,6 +23,7 @@ from datetime import date
 
 import numpy as np
 
+from bondpricer.conventions.calendars import get_calendar
 from bondpricer.errors import PricingError
 from bondpricer.instruments.fixed import TermSheet
 from bondpricer.instruments.schedule import Schedule
@@ -59,13 +61,24 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
     rebase = live.outstanding
 
     w = f * sched.fraction(settlement, live.end)
-    accrued = live.rate * 100.0 * sched.fraction(live.start, settlement)
+    # Ex-coupon: the buyer does not receive the live coupon and accrued interest turns negative
+    # (the seller owes the buyer the remaining accrual), as for UK gilts.
+    ex_coupon = False
+    if ts.ex_coupon_days:
+        ex_date = get_calendar(ts.calendar).advance_business_days(live.pay, -ts.ex_coupon_days)
+        ex_coupon = settlement >= ex_date
+    if ex_coupon:
+        accrued = -live.rate * 100.0 * sched.fraction(settlement, live.end)
+    else:
+        accrued = live.rate * 100.0 * sched.fraction(live.start, settlement)
 
     def flows_through(last_idx: int, final_price: float) -> tuple[list[float], list[float], list[date]]:
         cash, expo, pays = [], [], []
         for j in range(first, last_idx + 1):
             p = periods[j]
             coupon = p.rate * p.outstanding * 100.0 * sched.period_fractions[j]
+            if ex_coupon and j == first:
+                coupon = 0.0
             if j == last_idx:
                 # Scheduled amortisation at par plus the balance left after it at the
                 # final price (redemption price at maturity, call price on a call date).
