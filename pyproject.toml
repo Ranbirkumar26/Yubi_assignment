@@ -1,0 +1,30 @@
+[project]
+name = "bondpricer"
+version = "1.0.0"
+description = "Deterministic, vectorized bond pricing engine with exact day-count and schedule handling"
+requires-python = "==3.12.*"
+dependencies = [
+    # float64 vectorized cash-flow matrix pricing; the only numeric dependency
+    "numpy==2.2.6",
+    # strict term-sheet validation with typed errors
+    "pydantic==2.11.7",
+]
+
+[dependency-groups]
+dev = [
+    # test runner
+    "pytest==8.4.1",
+    # property-based invariant tests (price/yield round trip, monotonicity)
+    "hypothesis==6.135.26",
+]
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bondpricer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
