@@ -1,9 +1,9 @@
 # Problem 1: High-Precision Bond Pricing Engine
 
-**Candidate Name:** <FULL NAME>
-**Institution & Roll Identifier:** <COLLEGE | ROLL NUMBER>
-**GitHub Repository Link:** <REPO URL>
-**Target Commit Hash:** <SHA of the final commit, filled at submission>
+**Candidate Name:** Ranbir Kumar
+**Institution & Roll Identifier:** Vellore Institute of Technology | 23BAI1119
+**GitHub Repository Link:** https://github.com/Ranbirkumar26/Yubi_assignment
+**Target Commit Hash:** 8e9f798 (implementation; the final submitted SHA is in the submission message, since a commit cannot contain its own hash)
 
 ## 1. Problem Definition
 Price a heterogeneous book deterministically and fast: term-sheet conventions (day count, stubs, end-of-month, business-day rolls, step-up, amortisation, calls), clean/dirty/accrued, yield both ways, risk, curve valuation, and RFQ demand elasticity.
