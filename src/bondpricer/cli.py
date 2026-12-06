@@ -1,4 +1,4 @@
-"""Command line entry point: run | gen | bench | validate | all."""
+"""Command line entry point: run | gen | bench | validate | quote | all."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from pathlib import Path
 import numpy as np
 
 from bondpricer.analytics.elasticity import fit_demand_elasticity
+from bondpricer.analytics.panel import fit_fixed_effects, pooled_slope
+from bondpricer.analytics.quoting import holdout_report, recommend_markup
 from bondpricer.bench import run_benchmark
-from bondpricer.datagen import VALUATION_DATE, generate, write_dataset
+from bondpricer.datagen import VALUATION_DATE, generate, generate_rfq_panel, write_dataset
 from bondpricer.engine import price_book
 from bondpricer.io import load_curve, load_requests, load_termsheets, read_csv, result_rows, write_csv
 from bondpricer.types import Row
@@ -68,6 +70,34 @@ def cmd_validate(data: Path) -> Row:
     }
 
 
+def cmd_quote(seed: int, n_rfq: int, n_boot: int) -> Row:
+    """Elasticity with fixed effects, fill model holdout and the quoted markup on a synthetic RFQ panel."""
+    panel = generate_rfq_panel(seed, n_rfq=n_rfq)
+    x = np.log1p(panel.markup)
+    controls = np.column_stack([panel.tier == 1, panel.tier == 2]).astype(float)
+    fe = fit_fixed_effects(x, panel.size, panel.bond, panel.client, controls)
+    hold = holdout_report(panel, seed)
+    rec = recommend_markup(panel, size=5e6, tier=0, n_boot=n_boot, seed=seed)
+    return {
+        "seed": seed,
+        "n_rfq": n_rfq,
+        "true_elasticity": panel.true_elasticity,
+        "elasticity_fixed_effects": {"estimate": fe.elasticity, "ci95": fe.ci95, "clusters": fe.n_clusters},
+        "elasticity_pooled_ols": pooled_slope(x, panel.size),
+        "holdout": {
+            "log_loss": hold.log_loss_model,
+            "log_loss_base_rate": hold.log_loss_base_rate,
+            "brier": hold.brier_model,
+            "brier_base_rate": hold.brier_base_rate,
+        },
+        "quote_5mm_real_money": {
+            "markup_bp": rec.markup_bp,
+            "ci95_bp": rec.ci95_bp,
+            "reason": rec.reason,
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bondpricer")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -83,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data", type=Path, required=True)
     p = sub.add_parser("bench")
     p.add_argument("--bonds", type=int, default=20000)
+    p = sub.add_parser("quote")
+    p.add_argument("--seed", type=int, default=2026)
+    p.add_argument("--rfq", type=int, default=20000)
+    p.add_argument("--boot", type=int, default=200)
     p = sub.add_parser("all")
     p.add_argument("--data", type=Path, default=Path("data/sample"))
     p.add_argument("--out", type=Path, default=Path("out"))
@@ -95,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote dataset seed={a.seed} to {a.out}")
     elif a.cmd == "validate":
         print(json.dumps(cmd_validate(a.data), indent=1))
+    elif a.cmd == "quote":
+        print(json.dumps(cmd_quote(a.seed, a.rfq, a.boot), indent=1))
     elif a.cmd == "bench":
         print(json.dumps(run_benchmark(a.bonds), indent=1))
     elif a.cmd == "all":
@@ -109,7 +145,11 @@ def main(argv: list[str] | None = None) -> int:
                 if v["failures"] or v["max_abs_yield_error"] > 1e-7:
                     print("VALIDATION FAILED", file=sys.stderr)
                     return 1
-        print("== 3. benchmark ==")
+        print("== 3. elasticity panel and quoting ==")
+        quote = cmd_quote(2026, 20000, 100)
+        (a.out / "quote.json").write_text(json.dumps(quote, indent=1))
+        print(json.dumps(quote, indent=1))
+        print("== 4. benchmark ==")
         bench = run_benchmark()
         (a.out / "benchmark.json").write_text(json.dumps(bench, indent=1))
         print(json.dumps(bench, indent=1))

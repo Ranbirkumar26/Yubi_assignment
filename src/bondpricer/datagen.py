@@ -21,7 +21,7 @@ from bondpricer.engine import Request, price_book
 from bondpricer.instruments.fixed import AmortStep, CallStep, CouponStep, TermSheet
 from bondpricer.instruments.schedule import add_months, build_schedule
 from bondpricer.market.curve import Curve
-from bondpricer.types import Row
+from bondpricer.types import FloatArray, IntArray, Row
 
 _DAY_COUNTS = [DayCount.ACT_ACT_ICMA] * 4 + [
     DayCount.ACT_ACT_ISDA,
@@ -149,3 +149,59 @@ def write_dataset(ds: Dataset, out: Path) -> None:
     write_csv(out / "rfq_trades.csv", ds.rfq)
     write_csv(out / "truth.csv", ds.truth)
     (out / "truth_elasticity.json").write_text(json.dumps({"elasticity": ds.true_elasticity}))
+
+
+@dataclass(frozen=True)
+class RfqPanel:
+    """RFQ log with the structure that makes naive elasticity estimates wrong.
+
+    Dealers quote wider on illiquid bonds, and illiquid bonds also draw smaller requests, so
+    markup and ln(size) share a bond-level cause.  A pooled regression of ln(size) on markup then
+    mixes that bond effect into the slope; a bond fixed effect removes it.
+    """
+
+    bond: IntArray  # int bond index per RFQ
+    client: IntArray  # int client index per RFQ
+    tier: IntArray  # 0 = real money, 1 = hedge fund, 2 = bank
+    markup: FloatArray  # fractional markup over mid
+    size: FloatArray  # requested notional
+    filled: IntArray  # 1 if the client dealt at the quoted price
+    true_elasticity: float
+    true_hit_slope_per_bp: float
+
+
+_TIER_SIZE = np.array([0.0, 0.5, 1.0])  # log-size shift by tier
+_TIER_HIT = np.array([0.0, -0.5, 0.4])  # logit shift by tier
+
+
+def generate_rfq_panel(
+    seed: int,
+    n_bonds: int = 300,
+    n_clients: int = 60,
+    n_rfq: int = 20000,
+    true_elasticity: float = -150.0,
+    true_hit_slope_per_bp: float = -0.06,
+) -> RfqPanel:
+    rng = np.random.default_rng(seed)
+    illiq = rng.normal(0.0, 1.0, n_bonds)
+    client_tier = rng.integers(0, 3, n_clients)
+    client_eff = rng.normal(0.0, 0.3, n_clients)
+    bond = rng.integers(0, n_bonds, n_rfq)
+    client = rng.integers(0, n_clients, n_rfq)
+    tier = client_tier[client]
+    # Dealer markup: a bond-level liquidity charge plus quote-level noise that is the only
+    # variation independent of the confounder.  Floor keeps markups non-negative.
+    markup_bp = np.clip(25.0 + 12.0 * illiq[bond] + rng.normal(0.0, 10.0, n_rfq), 0.0, None)
+    markup = markup_bp * 1e-4
+    ln_size = (
+        np.log(5e6)
+        + true_elasticity * np.log1p(markup)
+        - 0.9 * illiq[bond]
+        + _TIER_SIZE[tier]
+        + client_eff[client]
+        + rng.normal(0.0, 0.4, n_rfq)
+    )
+    size = np.exp(ln_size)
+    logit = 0.4 + true_hit_slope_per_bp * markup_bp + 0.15 * np.log(size / 1e6) + _TIER_HIT[tier]
+    filled = (rng.random(n_rfq) < 1.0 / (1.0 + np.exp(-logit))).astype(np.int64)
+    return RfqPanel(bond, client, tier, markup, size, filled, true_elasticity, true_hit_slope_per_bp)
