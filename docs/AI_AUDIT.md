@@ -12,7 +12,7 @@ Tool: Claude Code (Claude Sonnet 5.5, earlier phases Opus 5.5). Every change was
 | 6 | Pooled OLS for elasticity. On a panel where wider quotes go to illiquid bonds it was biased toward zero. | Synthetic panel with known true elasticity and confounding | Bond fixed effects (within estimator), tier controls, CR1 standard errors clustered by client |
 | 7 | FRN discount margin sign: assumed positive when the bond is below par. The solver's additive shift is negative there. | API test | Exposed `margin_shift_bps` and `curve_discount_margin_bps` separately and documented the sign |
 | 8 | Performance claim: assumed the compiled kernel would dominate. Profile showed schedule hashing and row assembly in Python dominating the earlier engine. | cProfile | Per-bond cash-plan cache; benchmark now reports the honest 1.2x to 4x Rust gain |
-| 9 | Assumed a cold Docker build would fit the 3 minute budget. | First cold build with the Node stage failed after 11m46s | Root cause was a full host disk (Docker store I/O error), not the Dockerfile. Later measured locally: a cold `--no-cache` build takes 5m54s, mostly network pulls, so the 3 minute target holds only with cached layers or on CI (about 50 s) |
+| 9 | Assumed a cold Docker build would fit the 3 minute budget. | First cold build with the Node stage failed after 11m46s | Root cause was a full host disk (Docker store I/O error), not the Dockerfile. Later measured locally: a cold `--no-cache` build takes 5m54s, mostly network pulls. Fixed by publishing a multi-arch image to GHCR from CI; `make run` now takes 1m46s from a clean state |
 
 ## Where the AI was not trusted
 

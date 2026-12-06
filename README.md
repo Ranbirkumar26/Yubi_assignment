@@ -5,7 +5,8 @@ Deterministic bond pricing platform: fixed, zero, step-up, amortising, floating-
 ## Run
 
 ```bash
-make run          # Docker: build the pinned image, run the full pipeline
+make run          # Docker: pull the CI-built image (falls back to a source build), run the pipeline
+make run-build    # Docker: always build from source (about 6 min cold)
 make serve        # API and dashboard on http://localhost:8000 (docs at /docs)
 make local-run    # same pipeline without Docker (needs uv)
 make test         # python tests
