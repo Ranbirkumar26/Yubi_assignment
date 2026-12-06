@@ -16,3 +16,7 @@ class PricingError(BondPricerError):
 
 class ConvergenceError(BondPricerError):
     """Root search failed or the target lies outside the attainable price range."""
+
+
+class MarketDataError(BondPricerError):
+    """Required market data (fixing, CPI print, curve point) is missing or outside its coverage."""

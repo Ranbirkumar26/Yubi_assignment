@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -57,6 +58,7 @@ class CallStep(_Frozen):
 
 
 class TermSheet(_Frozen):
+    instrument_type: Literal["FIXED"] = "FIXED"
     bond_id: str = Field(min_length=1)
     issue_date: date
     maturity_date: date
