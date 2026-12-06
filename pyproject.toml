@@ -18,6 +18,7 @@ dev = [
     "hypothesis==6.135.26",
     "ruff==0.17.6",
     "mypy==2.4.1",
+    "quantlib==1.44",
 ]
 
 [build-system]
