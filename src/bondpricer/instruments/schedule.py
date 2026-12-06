@@ -88,7 +88,11 @@ def build_schedule(ts: TermSheet) -> Schedule:
     cal = get_calendar(ts.calendar)
     amort_by_date = {a.date: a.fraction for a in ts.amortization}
     end_set = set(ends[:-1])
-    for label, dates in (("amortization", amort_by_date), ("call", {c.date: 0 for c in ts.calls})):
+    for label, dates in (
+        ("amortization", amort_by_date),
+        ("call", {c.date: 0 for c in ts.calls}),
+        ("put", {c.date: 0 for c in ts.puts}),
+    ):
         bad = [d for d in dates if d not in end_set]
         if bad:
             raise ScheduleError(f"{ts.bond_id}: {label} date(s) {bad} are not coupon period ends")

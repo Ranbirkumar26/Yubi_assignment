@@ -71,6 +71,9 @@ class TermSheet(_Frozen):
     first_stub: StubType = StubType.SHORT
     amortization: tuple[AmortStep, ...] = ()
     calls: tuple[CallStep, ...] = ()
+    # Holder puts (price per 100 outstanding).  Only the lattice engine values them; the yield
+    # engine ignores them because yield-to-put is not a worst-case measure.
+    puts: tuple[CallStep, ...] = ()
     redemption_price: float = Field(default=100.0, gt=0.0, le=1000.0, allow_inf_nan=False)
     # Business days before the payment date on which the bond trades ex-coupon (0 = no ex period).
     ex_coupon_days: int = Field(default=0, ge=0, le=30)
@@ -110,4 +113,11 @@ class TermSheet(_Frozen):
             raise ValueError("call dates must be strictly increasing and unique")
         if any(not (self.issue_date < d < self.maturity_date) for d in call_dates):
             raise ValueError("call dates must fall strictly between issue and maturity")
+        put_dates = [c.date for c in self.puts]
+        if put_dates != sorted(set(put_dates)):
+            raise ValueError("put dates must be strictly increasing and unique")
+        if any(not (self.issue_date < d < self.maturity_date) for d in put_dates):
+            raise ValueError("put dates must fall strictly between issue and maturity")
+        if set(put_dates) & set(call_dates):
+            raise ValueError("a date cannot be both a call date and a put date")
         return self

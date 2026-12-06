@@ -39,3 +39,11 @@ Decision log, deferred features and conventions for this repo. Read before askin
 - FRN validation against 109 Treasury auctions: exact (<5e-5 pct) when settling on a period start; reopenings mid-period within 2e-3 pct because the current coupon's fixing is not in the snapshot.
 - ILB: TIPS reference CPI (3 month lag, daily interpolation), index ratio, real-yield quote convention, nominal valuation with breakeven curve, deflation floor as normal put on the index ratio. Validated on 106 TIPS auctions: real price 1e-6, index ratio 5e-6, base CPI rule. 2 auctions skipped for the missing Oct 2025 CPI print (BLS lapse); no fallback formula applied silently.
 - No QuantLib parity for ILB (CPI bond setup is heavy and the Treasury data is the stronger anchor); logged here, not rejected.
+
+## P4 decisions (2026-12-06)
+- Hull-White 1F trinomial lattice (`pricing/hullwhite.py`) with variable step lengths so every cash-flow and exercise date is a lattice node; exactly calibrated to the curve by forward induction (tree reprices every discount bond to 1e-12, hence a straight bond equals curve PV).
+- No j_max truncation: it assumes uniform dt and produced negative probabilities with variable steps. Branching to the nearest node keeps p >= 1/24. Cost is +-i nodes per step, fine at 48 steps/year (OAS solve ~0.3s); the Rust kernel (P5) takes over the heavy path.
+- Callable/putable are Bermudan on coupon payment dates, price per 100 of balance after scheduled amortisation, evaluated on the continuation value ex that date's coupon. `TermSheet.puts` added; the yield engine ignores puts.
+- OAS = parallel zero-rate shift applied before calibration (equals Z-spread without options). Effective duration/convexity by central bumps with recalibration at fixed OAS.
+- Parity: QuantLib CallableFixedRateBond with TreeCallableFixedRateBondEngine agrees within 1.1e-3 per 100 (asserted 2e-3); the gap is discretisation, worst at the money.
+- Deferred (not rejected): call notice periods; settlement different from the curve valuation date on the lattice; "callable/putable with call price expressed dirty".
