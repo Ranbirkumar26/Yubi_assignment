@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from bondpricer.elasticity import fit_demand_elasticity
+from bondpricer.analytics.elasticity import fit_demand_elasticity
 
 
 def synth(e, n, seed, noise=0.4):

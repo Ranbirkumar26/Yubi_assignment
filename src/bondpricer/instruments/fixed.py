@@ -9,18 +9,18 @@ frequencies are rejected here so the numeric core never sees them.
 from __future__ import annotations
 
 from datetime import date
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .calendar import BusinessDayConvention
-from .daycount import DayCount
+from bondpricer.conventions.calendars import BusinessDayConvention
+from bondpricer.conventions.daycount import DayCount
 
 VALID_FREQUENCIES = (1, 2, 4, 12)
 _MAX_TENOR_YEARS = 100
 
 
-class StubType(str, Enum):
+class StubType(StrEnum):
     SHORT = "SHORT"
     LONG = "LONG"
 
@@ -67,7 +67,7 @@ class TermSheet(_Frozen):
         return v
 
     @model_validator(mode="after")
-    def _consistency(self) -> "TermSheet":
+    def _consistency(self) -> TermSheet:
         if self.maturity_date <= self.issue_date:
             raise ValueError("maturity_date must be after issue_date")
         if (self.maturity_date.year - self.issue_date.year) > _MAX_TENOR_YEARS:

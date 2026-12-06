@@ -1,0 +1,9 @@
+.venv
+.git
+out
+__pycache__
+.pytest_cache
+.hypothesis
+.mypy_cache
+.ruff_cache
+node_modules

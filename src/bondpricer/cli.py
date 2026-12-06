@@ -6,19 +6,19 @@ import argparse
 import json
 import sys
 import tempfile
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 
-from .bench import run_benchmark
-from .datagen import VALUATION_DATE, generate, write_dataset
-from .elasticity import fit_demand_elasticity
-from .engine import Request, price_book
-from .io import load_curve, load_requests, load_termsheets, read_csv, result_rows, write_csv
+from bondpricer.analytics.elasticity import fit_demand_elasticity
+from bondpricer.bench import run_benchmark
+from bondpricer.datagen import VALUATION_DATE, generate, write_dataset
+from bondpricer.engine import price_book
+from bondpricer.io import load_curve, load_requests, load_termsheets, read_csv, result_rows, write_csv
+from bondpricer.types import Row
 
 
-def cmd_run(data: Path, out: Path) -> dict:
+def cmd_run(data: Path, out: Path) -> Row:
     book = load_termsheets(data / "termsheets.json")
     curve = load_curve(data / "curve_quotes.csv", VALUATION_DATE)
     results = price_book(book, load_requests(data / "quotes.csv"), curve)
@@ -26,7 +26,11 @@ def cmd_run(data: Path, out: Path) -> dict:
     write_csv(out / "prices.csv", result_rows(results))
     ok = [r for r in results if not r.error]
     summary = {
-        "data": str(data), "bonds": len(book), "requests": len(results), "priced": len(ok), "errors": len(results) - len(ok),
+        "data": str(data),
+        "bonds": len(book),
+        "requests": len(results),
+        "priced": len(ok),
+        "errors": len(results) - len(ok),
         "median_ytm_pct": float(np.median([r.ytm for r in ok]) * 100) if ok else None,
         "median_mod_duration": float(np.median([r.mod_duration for r in ok])) if ok else None,
         "callable_priced_to_call": sum(1 for r in ok if r.worst.startswith("CALL")),
@@ -39,31 +43,49 @@ def cmd_run(data: Path, out: Path) -> dict:
             np.array([float(r["quote_clean_price"]) for r in rfq]),
             np.array([float(r["quantity"]) for r in rfq]),
         )
-        summary["demand_elasticity"] = {"estimate": fit.elasticity, "ci95": fit.ci95, "n": fit.n,
-                                        "optimal_markup_bps": fit.optimal_markup_bps}
+        summary["demand_elasticity"] = {
+            "estimate": fit.elasticity,
+            "ci95": fit.ci95,
+            "n": fit.n,
+            "optimal_markup_bps": fit.optimal_markup_bps,
+        }
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary
 
 
-def cmd_validate(data: Path) -> dict:
+def cmd_validate(data: Path) -> Row:
     """Recover the generator's true yields from clean prices (needs truth.csv)."""
     book = load_termsheets(data / "termsheets.json")
     results = price_book(book, load_requests(data / "quotes.csv"))
     truth = {r["bond_id"]: float(r["true_yield"]) for r in read_csv(data / "truth.csv")}
     errs = [abs(r.ytw - truth[r.bond_id]) for r in results if not r.error]
-    return {"data": str(data), "bonds": len(results), "failures": sum(1 for r in results if r.error),
-            "max_abs_yield_error": max(errs), "mean_abs_yield_error": float(np.mean(errs))}
+    return {
+        "data": str(data),
+        "bonds": len(results),
+        "failures": sum(1 for r in results if r.error),
+        "max_abs_yield_error": max(errs),
+        "mean_abs_yield_error": float(np.mean(errs)),
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bondpricer")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("run"); p.add_argument("--data", type=Path, default=Path("data/sample")); p.add_argument("--out", type=Path, default=Path("out"))
-    p = sub.add_parser("gen"); p.add_argument("--seed", type=int, default=2026); p.add_argument("--bonds", type=int, default=500)
-    p.add_argument("--rfq", type=int, default=2000); p.add_argument("--out", type=Path, required=True)
-    p = sub.add_parser("validate"); p.add_argument("--data", type=Path, required=True)
-    p = sub.add_parser("bench"); p.add_argument("--bonds", type=int, default=20000)
-    p = sub.add_parser("all"); p.add_argument("--data", type=Path, default=Path("data/sample")); p.add_argument("--out", type=Path, default=Path("out"))
+    p = sub.add_parser("run")
+    p.add_argument("--data", type=Path, default=Path("data/sample"))
+    p.add_argument("--out", type=Path, default=Path("out"))
+    p = sub.add_parser("gen")
+    p.add_argument("--seed", type=int, default=2026)
+    p.add_argument("--bonds", type=int, default=500)
+    p.add_argument("--rfq", type=int, default=2000)
+    p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser("validate")
+    p.add_argument("--data", type=Path, required=True)
+    p = sub.add_parser("bench")
+    p.add_argument("--bonds", type=int, default=20000)
+    p = sub.add_parser("all")
+    p.add_argument("--data", type=Path, default=Path("data/sample"))
+    p.add_argument("--out", type=Path, default=Path("out"))
     a = ap.parse_args(argv)
 
     if a.cmd == "run":

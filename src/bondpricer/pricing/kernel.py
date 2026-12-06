@@ -22,9 +22,10 @@ from datetime import date
 
 import numpy as np
 
-from .errors import PricingError
-from .schedule import Schedule
-from .termsheet import TermSheet
+from bondpricer.errors import PricingError
+from bondpricer.instruments.fixed import TermSheet
+from bondpricer.instruments.schedule import Schedule
+from bondpricer.types import FloatArray
 
 
 @dataclass(frozen=True)
@@ -33,8 +34,8 @@ class Scenario:
 
     label: str
     freq: int
-    expo: np.ndarray  # (m,) discount exponents in coupon periods
-    cash: np.ndarray  # (m,) cash flows per 100 outstanding at settlement
+    expo: FloatArray  # (m,) discount exponents in coupon periods
+    cash: FloatArray  # (m,) cash flows per 100 outstanding at settlement
     pay_dates: tuple[date, ...]
     accrued: float  # per 100 outstanding at settlement
 
@@ -60,7 +61,7 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
     w = f * sched.fraction(settlement, live.end)
     accrued = live.rate * 100.0 * sched.fraction(live.start, settlement)
 
-    def flows_through(last_idx: int, final_price: float) -> Scenario:
+    def flows_through(last_idx: int, final_price: float) -> tuple[list[float], list[float], list[date]]:
         cash, expo, pays = [], [], []
         for j in range(first, last_idx + 1):
             p = periods[j]
@@ -80,9 +81,7 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
 
     scenarios: list[Scenario] = []
     expo, cash, pays = flows_through(len(periods) - 1, ts.redemption_price)
-    scenarios.append(
-        Scenario("MATURITY", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued)
-    )
+    scenarios.append(Scenario("MATURITY", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued))
 
     period_end_idx = {p.end: i for i, p in enumerate(periods)}
     for call in ts.calls:
@@ -93,26 +92,26 @@ def build_scenarios(ts: TermSheet, sched: Schedule, settlement: date) -> list[Sc
             continue
         expo, cash, pays = flows_through(idx, call.price)
         scenarios.append(
-            Scenario(f"CALL@{call.date.isoformat()}", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued)
+            Scenario(
+                f"CALL@{call.date.isoformat()}", f, np.asarray(expo), np.asarray(cash), tuple(pays), accrued
+            )
         )
     return scenarios
 
 
 @dataclass(frozen=True)
 class Kernel:
-    dirty: np.ndarray
-    d1: np.ndarray | None  # dP/dy
-    d2: np.ndarray | None  # d2P/dy2
-    mac_num: np.ndarray | None  # sum(pv * exponent)
+    dirty: FloatArray
+    d1: FloatArray  # dP/dy
+    d2: FloatArray  # d2P/dy2
+    mac_num: FloatArray  # sum(pv * exponent)
 
 
 def evaluate(
-    y: np.ndarray,
-    expo: np.ndarray,
-    cash: np.ndarray,
-    freq: np.ndarray,
-    *,
-    derivatives: bool = True,
+    y: FloatArray,
+    expo: FloatArray,
+    cash: FloatArray,
+    freq: FloatArray,
 ) -> Kernel:
     """Dirty price and analytic derivatives for rows of padded (n, m) matrices."""
     n, m = cash.shape
@@ -126,17 +125,14 @@ def evaluate(
             e = expo[:, j]
             pv = cash[:, j] * np.exp(-e * lb)
             p += pv
-            if derivatives:
-                s1 += pv * e
-                s2 += pv * (e * (e + 1.0))
-        if not derivatives:
-            return Kernel(p, None, None, None)
+            s1 += pv * e
+            s2 += pv * (e * (e + 1.0))
         d1 = -s1 / (freq * base)
         d2 = s2 / (freq * freq * base * base)
     return Kernel(p, d1, d2, s1)
 
 
-def pad_rows(scenarios: list[Scenario]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def pad_rows(scenarios: list[Scenario]) -> tuple[FloatArray, FloatArray, FloatArray]:
     m = max(len(s.cash) for s in scenarios)
     n = len(scenarios)
     expo = np.zeros((n, m))

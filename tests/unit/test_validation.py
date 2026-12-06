@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from bondpricer.engine import Request, price_book
-from bondpricer.termsheet import AmortStep, CallStep, CouponStep, TermSheet
+from bondpricer.instruments.fixed import AmortStep, CallStep, CouponStep
 from conftest import make_ts
 
 
@@ -47,14 +47,17 @@ def test_rejects_bad_calls():
 
 def test_batch_isolates_bad_requests():
     ts = make_ts()
-    res = price_book({"T": ts}, [
-        Request("T", date(2030, 1, 15), clean_price=100.0),   # settlement on maturity
-        Request("T", date(2019, 1, 1), clean_price=100.0),    # before issue
-        Request("NOPE", date(2024, 1, 1), clean_price=100.0),  # unknown bond
-        Request("T", date(2024, 1, 1), clean_price=float("nan")),
-        Request("T", date(2024, 1, 1), clean_price=1e-9),     # unattainable price
-        Request("T", date(2024, 1, 1), clean_price=100.0),    # fine
-    ])
+    res = price_book(
+        {"T": ts},
+        [
+            Request("T", date(2030, 1, 15), clean_price=100.0),  # settlement on maturity
+            Request("T", date(2019, 1, 1), clean_price=100.0),  # before issue
+            Request("NOPE", date(2024, 1, 1), clean_price=100.0),  # unknown bond
+            Request("T", date(2024, 1, 1), clean_price=float("nan")),
+            Request("T", date(2024, 1, 1), clean_price=1e-9),  # unattainable price
+            Request("T", date(2024, 1, 1), clean_price=100.0),  # fine
+        ],
+    )
     assert [bool(r.error) for r in res] == [True, True, True, True, True, False]
 
 

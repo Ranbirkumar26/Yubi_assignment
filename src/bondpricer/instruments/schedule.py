@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 
-from .calendar import get_calendar
-from .daycount import DayCount, is_last_day_of_month, year_fraction
-from .errors import ScheduleError
-from .termsheet import StubType, TermSheet
+from bondpricer.conventions.calendars import get_calendar
+from bondpricer.conventions.daycount import DayCount, is_last_day_of_month, year_fraction
+from bondpricer.errors import ScheduleError
+from bondpricer.instruments.fixed import StubType, TermSheet
 
 
 def add_months(d: date, months: int, *, eom: bool = False) -> date:
@@ -95,11 +95,8 @@ def build_schedule(ts: TermSheet) -> Schedule:
 
     periods: list[Period] = []
     outstanding = 1.0
-    for s, e in zip(starts, ends):
-        if e == ts.maturity_date:
-            amort = outstanding
-        else:
-            amort = amort_by_date.get(e, 0.0)
+    for s, e in zip(starts, ends, strict=True):
+        amort = outstanding if e == ts.maturity_date else amort_by_date.get(e, 0.0)
         periods.append(
             Period(
                 start=s,
@@ -122,4 +119,6 @@ def build_schedule(ts: TermSheet) -> Schedule:
     )
     # Coupon amounts do not depend on settlement, so compute them once per schedule.
     fractions = tuple(sched.fraction(p.start, p.end) for p in periods)
-    return Schedule(sched.bond_id, sched.periods, sched.grid, fractions, sched.day_count, sched.frequency, sched.maturity)
+    return Schedule(
+        sched.bond_id, sched.periods, sched.grid, fractions, sched.day_count, sched.frequency, sched.maturity
+    )

@@ -23,6 +23,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from bondpricer.types import FloatArray
+
 
 @dataclass(frozen=True)
 class ElasticityFit:
@@ -35,11 +37,18 @@ class ElasticityFit:
     optimal_markup_bps: float | None  # None unless demand is significantly elastic (CI upper < -1)
 
 
-def fit_demand_elasticity(mid: np.ndarray, quote: np.ndarray, quantity: np.ndarray) -> ElasticityFit:
+def fit_demand_elasticity(mid: FloatArray, quote: FloatArray, quantity: FloatArray) -> ElasticityFit:
     mid, quote, quantity = (np.asarray(a, dtype=float) for a in (mid, quote, quantity))
     if not (len(mid) == len(quote) == len(quantity)):
         raise ValueError("mid, quote, quantity must have equal length")
-    ok = np.isfinite(mid) & np.isfinite(quote) & np.isfinite(quantity) & (mid > 0) & (quote > 0) & (quantity > 0)
+    ok = (
+        np.isfinite(mid)
+        & np.isfinite(quote)
+        & np.isfinite(quantity)
+        & (mid > 0)
+        & (quote > 0)
+        & (quantity > 0)
+    )
     n = int(ok.sum())
     if n < 10:
         raise ValueError(f"need at least 10 valid observations, got {n}")

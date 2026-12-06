@@ -14,25 +14,30 @@ from datetime import date
 
 import numpy as np
 
-from . import reference
-from .datagen import generate
-from .engine import Request, price_book
-from .pricing import build_scenarios
-from .schedule import build_schedule
+from bondpricer import reference
+from bondpricer.datagen import generate
+from bondpricer.engine import Request, price_book
+from bondpricer.instruments.schedule import build_schedule
+from bondpricer.pricing.kernel import build_scenarios
+from bondpricer.types import Row
 
 
 def _pct(samples_ns: list[int], q: float) -> float:
     return float(np.percentile(np.asarray(samples_ns, dtype=float), q)) / 1e3  # microseconds
 
 
-def run_benchmark(n_bonds: int = 20000, n_single: int = 1500, seed: int = 7) -> dict:
+def run_benchmark(n_bonds: int = 20000, n_single: int = 1500, seed: int = 7) -> Row:
     ds = generate(seed, 600, 10)
     book = {t.bond_id: t for t in ds.termsheets}
-    base = [Request(q["bond_id"], date.fromisoformat(q["settlement_date"]), clean_price=float(q["mid_clean_price"]))
-            for q in ds.quotes]
+    base = [
+        Request(
+            q["bond_id"], date.fromisoformat(q["settlement_date"]), clean_price=float(q["mid_clean_price"])
+        )
+        for q in ds.quotes
+    ]
     reqs = [base[i % len(base)] for i in range(n_bonds)]
 
-    cold = []
+    cold: list[int] = []
     for ts in book.values():  # cold cost of one schedule build + scenario construction
         build_schedule.cache_clear() if len(cold) == 0 else None
         t = time.perf_counter_ns()
@@ -57,6 +62,7 @@ def run_benchmark(n_bonds: int = 20000, n_single: int = 1500, seed: int = 7) -> 
     for r in sub:
         ts = book[r.bond_id]
         sc = build_scenarios(ts, build_schedule(ts), r.settlement)[0]
+        assert r.clean_price is not None
         reference.solve_yield_bisect(r.clean_price + sc.accrued, sc.freq, sc.expo.tolist(), sc.cash.tolist())
     ref_per_bond = (time.perf_counter() - t0) / len(sub)
 
@@ -67,12 +73,20 @@ def run_benchmark(n_bonds: int = 20000, n_single: int = 1500, seed: int = 7) -> 
             "machine": platform.machine(),
             "platform": platform.system(),
         },
-        "workload": {"batch_bonds": n_bonds, "distinct_term_sheets": len(book), "single_calls": n_single,
-                     "mode": "clean price -> yield, risk, no curve; schedule cache warm"},
+        "workload": {
+            "batch_bonds": n_bonds,
+            "distinct_term_sheets": len(book),
+            "single_calls": n_single,
+            "mode": "clean price -> yield, risk, no curve; schedule cache warm",
+        },
         "batch_bonds_per_sec": n_bonds / batch_s,
         "batch_failures": failures,
-        "single_latency_us": {"p50": _pct(samples, 50), "p95": _pct(samples, 95), "p99": _pct(samples, 99),
-                              "mean": statistics.fmean(samples) / 1e3},
+        "single_latency_us": {
+            "p50": _pct(samples, 50),
+            "p95": _pct(samples, 95),
+            "p99": _pct(samples, 99),
+            "mean": statistics.fmean(samples) / 1e3,
+        },
         "cold_schedule_build_us": {"p50": _pct(cold, 50), "p99": _pct(cold, 99)},
         "reference_python_bonds_per_sec": 1.0 / ref_per_bond,
         "speedup_vs_reference": (n_bonds / batch_s) * ref_per_bond,

@@ -1,10 +1,11 @@
 """Closed-form checks: the engine must agree with textbook formulas."""
+
 from datetime import date
 
 import pytest
 
 from bondpricer.engine import Request, price_book
-from bondpricer.termsheet import AmortStep, CallStep, CouponStep
+from bondpricer.instruments.fixed import AmortStep, CallStep, CouponStep
 from conftest import make_ts
 
 
@@ -37,7 +38,9 @@ def test_annuity_formula():
 def test_accrued_actual_actual_icma():
     # 45 days into a 181-day period (15 Jan -> 15 Jul 2024, leap year)
     r = one(make_ts(), settlement=date(2024, 3, 1), yield_=0.06)
-    assert r.accrued == pytest.approx(3.0 * 46 / 182, rel=1e-12)  # 15 Jan -> 1 Mar = 46 days, period = 182 days
+    assert r.accrued == pytest.approx(
+        3.0 * 46 / 182, rel=1e-12
+    )  # 15 Jan -> 1 Mar = 46 days, period = 182 days
 
 
 def test_accrued_zero_on_coupon_date_and_dirty_equals_clean():
@@ -62,7 +65,7 @@ def test_amortizing_bond_rebased_to_outstanding():
 
 def test_call_price_to_worst():
     ts = make_ts(calls=(CallStep(date=date(2026, 1, 15), price=100.0),))
-    low_y = one(ts, settlement=date(2024, 1, 15), yield_=0.03)   # premium bond: call is worse
+    low_y = one(ts, settlement=date(2024, 1, 15), yield_=0.03)  # premium bond: call is worse
     assert low_y.worst.startswith("CALL") and low_y.price_to_worst < low_y.clean_price
     high_y = one(ts, settlement=date(2024, 1, 15), yield_=0.09)  # discount bond: maturity is worse
     assert high_y.worst == "MATURITY" and high_y.price_to_worst == pytest.approx(high_y.clean_price)

@@ -11,30 +11,32 @@ result for a bond independent of what else is in the batch (bitwise).
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
+
+from bondpricer.types import FloatArray
 
 YIELD_LO = -0.5
 YIELD_HI = 10.0
 MAX_ITER = 200
 
 # func(x) -> (f(x), f'(x)); f must be strictly decreasing in x.
-DecreasingFunc = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
+DecreasingFunc = Callable[[FloatArray], tuple[FloatArray, FloatArray]]
 
 
 def rtsafe_decreasing(
     func: DecreasingFunc,
-    x0: np.ndarray,
+    x0: FloatArray,
     lo: float = YIELD_LO,
     hi: float = YIELD_HI,
     x_tol: float = 1e-15,
-    f_tol: np.ndarray | float = 1e-13,
-) -> tuple[np.ndarray, np.ndarray]:
+    f_tol: FloatArray | float = 1e-13,
+) -> tuple[FloatArray, FloatArray]:
     """Solve f(x) = 0 for strictly decreasing f. Returns (x, converged_mask)."""
     n = x0.shape[0]
-    lo_a = np.full(n, lo)
-    hi_a = np.full(n, hi)
+    lo_a: FloatArray = np.full(n, lo)
+    hi_a: FloatArray = np.full(n, hi)
     with np.errstate(all="ignore"):
         f_lo, _ = func(lo_a)
         f_hi, _ = func(hi_a)

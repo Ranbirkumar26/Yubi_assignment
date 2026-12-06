@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from enum import Enum
+from enum import StrEnum
 
-from .errors import ScheduleError
+from bondpricer.errors import ScheduleError
 
 
-class BusinessDayConvention(str, Enum):
+class BusinessDayConvention(StrEnum):
     UNADJUSTED = "UNADJUSTED"
     FOLLOWING = "FOLLOWING"
     MODIFIED_FOLLOWING = "MODIFIED_FOLLOWING"

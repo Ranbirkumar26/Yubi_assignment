@@ -2,10 +2,11 @@ from datetime import date
 
 import pytest
 
-from bondpricer.calendar import BusinessDayConvention as B, get_calendar
+from bondpricer.conventions.calendars import BusinessDayConvention as B
+from bondpricer.conventions.calendars import get_calendar
 from bondpricer.errors import ScheduleError
-from bondpricer.schedule import add_months, build_schedule
-from bondpricer.termsheet import AmortStep, CallStep, StubType
+from bondpricer.instruments.fixed import AmortStep, CallStep, StubType
+from bondpricer.instruments.schedule import add_months, build_schedule
 from conftest import make_ts
 
 
@@ -13,7 +14,7 @@ def test_regular_schedule_dates_and_count():
     s = build_schedule(make_ts())
     assert len(s.periods) == 20
     assert s.periods[0].start == date(2020, 1, 15) and s.periods[-1].end == date(2030, 1, 15)
-    assert all(a.end == b.start for a, b in zip(s.periods, s.periods[1:]))
+    assert all(a.end == b.start for a, b in zip(s.periods, s.periods[1:], strict=False))
 
 
 def test_short_first_stub():
@@ -32,7 +33,12 @@ def test_eom_rule_keeps_month_ends():
     ts = make_ts(issue_date=date(2020, 2, 29), maturity_date=date(2022, 2, 28), eom=True)
     ends = [p.end for p in build_schedule(ts).periods]
     assert ends == [date(2020, 8, 31), date(2021, 2, 28), date(2021, 8, 31), date(2022, 2, 28)]
-    no_eom = [p.end for p in build_schedule(make_ts(issue_date=date(2020, 2, 29), maturity_date=date(2022, 2, 28), eom=False)).periods]
+    no_eom = [
+        p.end
+        for p in build_schedule(
+            make_ts(issue_date=date(2020, 2, 29), maturity_date=date(2022, 2, 28), eom=False)
+        ).periods
+    ]
     assert no_eom[0] == date(2020, 8, 28)
 
 
@@ -71,7 +77,12 @@ def test_call_must_hit_period_end():
 
 
 def test_amortization_principal_sums_to_face():
-    ts = make_ts(amortization=(AmortStep(date=date(2025, 1, 15), fraction=0.25), AmortStep(date=date(2027, 7, 15), fraction=0.35)))
+    ts = make_ts(
+        amortization=(
+            AmortStep(date=date(2025, 1, 15), fraction=0.25),
+            AmortStep(date=date(2027, 7, 15), fraction=0.35),
+        )
+    )
     s = build_schedule(ts)
     assert sum(p.amort for p in s.periods) == pytest.approx(1.0, abs=1e-15)
     assert s.periods[-1].amort == pytest.approx(0.4)

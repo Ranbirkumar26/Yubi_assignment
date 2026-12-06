@@ -12,14 +12,16 @@ import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from .curve import Curve
-from .daycount import DayCount
-from .engine import Request, price_book
-from .schedule import add_months, build_schedule
-from .termsheet import AmortStep, CallStep, CouponStep, TermSheet
+from bondpricer.conventions.daycount import DayCount
+from bondpricer.engine import Request, price_book
+from bondpricer.instruments.fixed import AmortStep, CallStep, CouponStep, TermSheet
+from bondpricer.instruments.schedule import add_months, build_schedule
+from bondpricer.market.curve import Curve
+from bondpricer.types import Row
 
 _DAY_COUNTS = [DayCount.ACT_ACT_ICMA] * 4 + [
     DayCount.ACT_ACT_ISDA,
@@ -39,9 +41,9 @@ CURVE_PAR = [0.052, 0.0525, 0.0535, 0.0545, 0.055, 0.0565, 0.058, 0.060, 0.0615,
 @dataclass(frozen=True)
 class Dataset:
     termsheets: list[TermSheet]
-    quotes: list[dict]  # bond_id, settlement_date, mid_clean_price
-    truth: list[dict]  # bond_id, true_yield (validation only)
-    rfq: list[dict]
+    quotes: list[Row]  # bond_id, settlement_date, mid_clean_price
+    truth: list[Row]  # bond_id, true_yield (validation only)
+    rfq: list[Row]
     true_elasticity: float
 
 
@@ -72,13 +74,15 @@ def _make_termsheet(rng: np.random.Generator, i: int) -> TermSheet:
     ends = [p.end for p in build_schedule(base).periods[:-1]]
     if len(ends) < 4:
         return base
-    update: dict = {}
+    update: dict[str, Any] = {}
     if 0.2 <= kind < 0.3:
         picks = sorted(rng.choice(len(ends), size=3, replace=False))
         update["amortization"] = tuple(AmortStep(date=ends[int(k)], fraction=0.2) for k in picks)
     elif 0.3 <= kind < 0.45:
         picks = sorted(rng.choice(len(ends), size=2, replace=False))
-        update["calls"] = tuple(CallStep(date=ends[int(k)], price=float(rng.choice([100.0, 101.0, 102.5]))) for k in picks)
+        update["calls"] = tuple(
+            CallStep(date=ends[int(k)], price=float(rng.choice([100.0, 101.0, 102.5]))) for k in picks
+        )
     return base.model_copy(update=update) if update else base
 
 
@@ -100,29 +104,41 @@ def generate(seed: int, n_bonds: int, n_rfq: int, true_elasticity: float = -150.
         true_y.append(y)
         reqs.append(Request(ts.bond_id, settle, yield_=y))
     priced = price_book(book, reqs)
-    quotes, truth = [], []
-    for r, y in zip(priced, true_y):
+    quotes: list[Row] = []
+    truth: list[Row] = []
+    for r, y in zip(priced, true_y, strict=True):
         if r.error:
             continue
-        quotes.append({"bond_id": r.bond_id, "settlement_date": r.settlement.isoformat(),
-                       "mid_clean_price": r.price_to_worst})
+        quotes.append(
+            {
+                "bond_id": r.bond_id,
+                "settlement_date": r.settlement.isoformat(),
+                "mid_clean_price": r.price_to_worst,
+            }
+        )
         truth.append({"bond_id": r.bond_id, "true_yield": y})
-    rfq = []
+    rfq: list[Row] = []
     for _ in range(n_rfq):
         q = quotes[int(rng.integers(len(quotes)))]
         markup = float(rng.uniform(-10, 80)) * 1e-4
         quantity = 5e6 * (1.0 + markup) ** true_elasticity * float(np.exp(rng.normal(0, 0.4)))
-        rfq.append({"bond_id": q["bond_id"], "mid_clean_price": q["mid_clean_price"],
-                    "quote_clean_price": q["mid_clean_price"] * (1.0 + markup), "quantity": quantity})
+        rfq.append(
+            {
+                "bond_id": q["bond_id"],
+                "mid_clean_price": q["mid_clean_price"],
+                "quote_clean_price": q["mid_clean_price"] * (1.0 + markup),
+                "quantity": quantity,
+            }
+        )
     return Dataset(tss, quotes, truth, rfq, true_elasticity)
 
 
-def curve_rows() -> list[dict]:
-    return [{"tenor_years": t, "par_rate": r} for t, r in zip(CURVE_TENORS, CURVE_PAR)]
+def curve_rows() -> list[Row]:
+    return [{"tenor_years": t, "par_rate": r} for t, r in zip(CURVE_TENORS, CURVE_PAR, strict=True)]
 
 
 def write_dataset(ds: Dataset, out: Path) -> None:
-    from .io import write_csv  # local import keeps the generator free of engine-side coupling
+    from bondpricer.io import write_csv  # local import keeps the generator free of engine-side coupling
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "termsheets.json").write_text(

@@ -1,16 +1,17 @@
 """Property-based invariants: these must hold for any valid bond, not sample data."""
+
 from datetime import date, timedelta
 
-import numpy as np
 import pytest
-from hypothesis import HealthCheck, assume, given, settings, strategies as st
+from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import strategies as st
 
-from bondpricer.calendar import BusinessDayConvention
-from bondpricer.daycount import DayCount
+from bondpricer.conventions.calendars import BusinessDayConvention
+from bondpricer.conventions.daycount import DayCount
 from bondpricer.engine import Request, price_book
-from bondpricer.pricing import build_scenarios, evaluate, pad_rows
-from bondpricer.schedule import add_months, build_schedule
-from bondpricer.termsheet import AmortStep, CallStep, CouponStep, TermSheet
+from bondpricer.instruments.fixed import AmortStep, CallStep, CouponStep, TermSheet
+from bondpricer.instruments.schedule import add_months, build_schedule
+from bondpricer.pricing.kernel import build_scenarios
 
 SET = settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -23,8 +24,11 @@ def bonds(draw, with_options=False):
     freq = draw(st.sampled_from([1, 2, 4, 12]))
     rate = draw(st.sampled_from([0.0, 0.02, 0.0575, 0.09, 0.14]))
     base = dict(
-        bond_id="P", issue_date=issue, maturity_date=maturity,
-        coupons=(CouponStep(from_date=issue, rate=rate),), frequency=freq,
+        bond_id="P",
+        issue_date=issue,
+        maturity_date=maturity,
+        coupons=(CouponStep(from_date=issue, rate=rate),),
+        frequency=freq,
         day_count=draw(st.sampled_from(list(DayCount))),
         bdc=draw(st.sampled_from(list(BusinessDayConvention))),
         calendar=draw(st.sampled_from(["WEEKEND", "IN_SAMPLE", "NONE"])),
@@ -35,7 +39,13 @@ def bonds(draw, with_options=False):
         ends = [p.end for p in build_schedule(ts).periods[:-1]]
         if len(ends) >= 4:
             k = draw(st.lists(st.integers(0, len(ends) - 1), min_size=1, max_size=2, unique=True))
-            ts = ts.model_copy(update={"calls": tuple(CallStep(date=ends[i], price=draw(st.sampled_from([100.0, 103.0]))) for i in sorted(k))})
+            ts = ts.model_copy(
+                update={
+                    "calls": tuple(
+                        CallStep(date=ends[i], price=draw(st.sampled_from([100.0, 103.0]))) for i in sorted(k)
+                    )
+                }
+            )
     return ts
 
 
@@ -86,7 +96,7 @@ def test_dirty_equals_independent_discounting(bs, y):
     ts, s = bs
     r = px(ts, s, yield_=y)
     sc = build_scenarios(ts, build_schedule(ts), s)[0]
-    total = sum(c / (1 + y / sc.freq) ** e for e, c in zip(sc.expo, sc.cash))
+    total = sum(c / (1 + y / sc.freq) ** e for e, c in zip(sc.expo, sc.cash, strict=True))
     assert r.dirty_price == pytest.approx(total, rel=1e-11)
 
 
@@ -139,11 +149,14 @@ def test_deterministic_and_batch_composition_independent(bs, y):
     ts, s = bs
     single = px(ts, s, yield_=y)
     other = make_other()
-    mixed = price_book({ts.bond_id: ts, "O": other}, [
-        Request("O", date(2024, 1, 15), yield_=0.07),
-        Request(ts.bond_id, s, yield_=y),
-        Request("O", date(2024, 6, 1), yield_=0.02),
-    ])[1]
+    mixed = price_book(
+        {ts.bond_id: ts, "O": other},
+        [
+            Request("O", date(2024, 1, 15), yield_=0.07),
+            Request(ts.bond_id, s, yield_=y),
+            Request("O", date(2024, 6, 1), yield_=0.02),
+        ],
+    )[1]
     again = px(ts, s, yield_=y)
     for f in ("dirty_price", "clean_price", "mod_duration", "convexity", "dv01"):
         assert getattr(single, f) == getattr(mixed, f) == getattr(again, f)  # bitwise
@@ -151,18 +164,28 @@ def test_deterministic_and_batch_composition_independent(bs, y):
 
 def make_other() -> TermSheet:
     # Long, wide row so the shared batch is padded far beyond the property-test bond.
-    return TermSheet(bond_id="O", issue_date=date(2020, 1, 15), maturity_date=date(2090, 1, 15),
-                     coupons=(CouponStep(from_date=date(2020, 1, 15), rate=0.05),), frequency=12)
+    return TermSheet(
+        bond_id="O",
+        issue_date=date(2020, 1, 15),
+        maturity_date=date(2090, 1, 15),
+        coupons=(CouponStep(from_date=date(2020, 1, 15), rate=0.05),),
+        frequency=12,
+    )
 
 
 @SET
-@given(st.lists(st.floats(0.01, 0.9), min_size=1, max_size=4, unique=True).filter(lambda l: sum(l) < 0.99))
+@given(st.lists(st.floats(0.01, 0.9), min_size=1, max_size=4, unique=True).filter(lambda xs: sum(xs) < 0.99))
 def test_amortization_principal_sums_to_face(fracs):
     issue, mat = date(2020, 1, 15), date(2032, 1, 15)
     ends = [date(2020 + (i + 1), 1, 15) for i in range(len(fracs))]
-    ts = TermSheet(bond_id="A", issue_date=issue, maturity_date=mat,
-                   coupons=(CouponStep(from_date=issue, rate=0.05),), frequency=1,
-                   amortization=tuple(AmortStep(date=d, fraction=f) for d, f in zip(ends, fracs)))
+    ts = TermSheet(
+        bond_id="A",
+        issue_date=issue,
+        maturity_date=mat,
+        coupons=(CouponStep(from_date=issue, rate=0.05),),
+        frequency=1,
+        amortization=tuple(AmortStep(date=d, fraction=f) for d, f in zip(ends, fracs, strict=True)),
+    )
     s = build_schedule(ts)
     assert sum(p.amort for p in s.periods) == pytest.approx(1.0, abs=1e-12)
     out = 1.0

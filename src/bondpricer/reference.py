@@ -12,7 +12,7 @@ import math
 
 def dirty_price(y: float, freq: int, expo: list[float], cash: list[float]) -> float:
     base = 1.0 + y / freq
-    return sum(c * math.pow(base, -e) for e, c in zip(expo, cash))
+    return sum(c * math.pow(base, -e) for e, c in zip(expo, cash, strict=True))
 
 
 def solve_yield_bisect(target_dirty: float, freq: int, expo: list[float], cash: list[float]) -> float:

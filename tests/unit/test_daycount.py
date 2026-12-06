@@ -2,14 +2,22 @@ from datetime import date
 
 import pytest
 
-from bondpricer.daycount import (DayCount, act_act_icma, thirty_360_us, thirty_e_360,
-                                 thirty_e_360_isda, year_fraction)
+from bondpricer.conventions.daycount import (
+    DayCount,
+    act_act_icma,
+    thirty_360_us,
+    thirty_e_360,
+    thirty_e_360_isda,
+    year_fraction,
+)
 from bondpricer.errors import PricingError
 
 
 def test_act_act_isda_published_example():
     # ISDA 2006 definitions example: 61/365 + 121/366
-    assert year_fraction(DayCount.ACT_ACT_ISDA, date(2003, 11, 1), date(2004, 5, 1)) == pytest.approx(0.497724, abs=1e-6)
+    assert year_fraction(DayCount.ACT_ACT_ISDA, date(2003, 11, 1), date(2004, 5, 1)) == pytest.approx(
+        0.497724, abs=1e-6
+    )
 
 
 def test_act_basis_simple():

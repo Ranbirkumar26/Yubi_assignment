@@ -1,13 +1,12 @@
 from datetime import date
 
-import numpy as np
 import pytest
 
 from bondpricer import reference
 from bondpricer.engine import Request, price_book
-from bondpricer.pricing import build_scenarios
-from bondpricer.schedule import build_schedule
-from bondpricer.termsheet import CouponStep
+from bondpricer.instruments.fixed import CouponStep
+from bondpricer.instruments.schedule import build_schedule
+from bondpricer.pricing.kernel import build_scenarios
 from conftest import make_ts
 
 

@@ -16,6 +16,8 @@ dev = [
     "pytest==8.4.1",
     # property-based invariant tests (price/yield round trip, monotonicity)
     "hypothesis==6.135.26",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
 ]
 
 [build-system]
@@ -30,3 +32,16 @@ testpaths = ["tests"]
 # src on the path directly: macOS can flag venv .pth files hidden (iCloud-synced Desktop), which Python then ignores
 pythonpath = ["src", "tests"]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/bondpricer"]
+plugins = ["pydantic.mypy"]

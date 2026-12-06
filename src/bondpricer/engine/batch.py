@@ -13,17 +13,18 @@ Bad inputs never abort the book: each request gets its own `error` field.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
 import numpy as np
 
-from .curve import Curve
-from .errors import BondPricerError, ConvergenceError, PricingError
-from .pricing import Scenario, build_scenarios, evaluate, pad_rows
-from .schedule import build_schedule
-from .solver import rtsafe_decreasing
-from .termsheet import TermSheet
+from bondpricer.errors import BondPricerError, ConvergenceError, PricingError
+from bondpricer.instruments.fixed import TermSheet
+from bondpricer.instruments.schedule import build_schedule
+from bondpricer.market.curve import Curve
+from bondpricer.pricing.kernel import Scenario, build_scenarios, evaluate, pad_rows
+from bondpricer.pricing.solver import rtsafe_decreasing
+from bondpricer.types import BoolArray, FloatArray
 
 CHUNK_ROWS = 4096
 
@@ -69,15 +70,15 @@ class _Row:
 
 
 def _solve_zspread(
-    rows: list[_Row], dirty: np.ndarray, curve: Curve, settlements: list[date]
-) -> tuple[np.ndarray, np.ndarray]:
+    rows: list[_Row], dirty: FloatArray, curve: Curve, settlements: list[date]
+) -> tuple[FloatArray, FloatArray]:
     """Z-spread (continuous, over the zero curve) matching each row's dirty price."""
     n = len(rows)
     m = max(len(r.scenario.cash) for r in rows)
     tau = np.zeros((n, m))
     disc = np.zeros((n, m))
     cash = np.zeros((n, m))
-    for i, (r, s) in enumerate(zip(rows, settlements)):
+    for i, (r, s) in enumerate(zip(rows, settlements, strict=True)):
         k = len(r.scenario.cash)
         t_pay = np.asarray([(d - curve.valuation_date).days / 365.0 for d in r.scenario.pay_dates])
         t_set = (s - curve.valuation_date).days / 365.0
@@ -86,7 +87,7 @@ def _solve_zspread(
         disc[i, :k] = df
         cash[i, :k] = r.scenario.cash
 
-    def func(z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def func(z: FloatArray) -> tuple[FloatArray, FloatArray]:
         p = np.zeros(n)
         d = np.zeros(n)
         for j in range(m):
@@ -97,6 +98,23 @@ def _solve_zspread(
 
     # tau/pay times can be negative only for coupons paid before settlement, which are excluded.
     return rtsafe_decreasing(func, np.zeros(n), f_tol=1e-12 * np.maximum(1.0, dirty))
+
+
+def _solve_chunk_yields(
+    tgt: FloatArray, mode_price: BoolArray, expo: FloatArray, cash: FloatArray, freq: FloatArray
+) -> tuple[FloatArray, BoolArray]:
+    """Yields per row: solved from the dirty-price target in price mode, passed through otherwise."""
+    y: FloatArray = tgt.copy()
+    ok: BoolArray = np.ones(len(tgt), dtype=bool)
+    if not mode_price.any():
+        return y, ok
+
+    def func(x: FloatArray) -> tuple[FloatArray, FloatArray]:
+        kx = evaluate(x, expo, cash, freq)
+        return kx.dirty - np.where(mode_price, tgt, 0.0), kx.d1
+
+    solved, conv = rtsafe_decreasing(func, np.full(len(tgt), 0.05), f_tol=1e-12 * np.maximum(1.0, tgt))
+    return np.where(mode_price, solved, tgt), np.where(mode_price, conv, True)
 
 
 def price_book(
@@ -124,7 +142,8 @@ def price_book(
             if req.clean_price is not None:
                 rows.append(_Row(i, sc, True, req.clean_price + sc.accrued))
             else:
-                rows.append(_Row(i, sc, False, float(req.yield_)))
+                assert req.yield_ is not None
+                rows.append(_Row(i, sc, False, req.yield_))
 
     # Sort by width so padding stays small; sort is stable and keyed deterministically.
     order = sorted(range(len(rows)), key=lambda k: (len(rows[k].scenario.cash), rows[k].req_idx, k))
@@ -143,25 +162,14 @@ def price_book(
         mode_price = np.asarray([r.mode_price for r in chunk])
         tgt = np.asarray([r.target_or_yield for r in chunk])
 
-        y = tgt.copy()
-        ok = np.ones(len(chunk), dtype=bool)
-        if mode_price.any():
-            def func(x: np.ndarray):
-                k = evaluate(x, expo, cash, freq)
-                return k.dirty - np.where(mode_price, tgt, 0.0), k.d1
-
-            solved, conv = rtsafe_decreasing(
-                func, np.full(len(chunk), 0.05), f_tol=1e-12 * np.maximum(1.0, tgt)
-            )
-            y = np.where(mode_price, solved, tgt)
-            ok = np.where(mode_price, conv, True)
-        k = evaluate(y, expo, cash, freq)
+        y, ok = _solve_chunk_yields(tgt, mode_price, expo, cash, freq)
+        kr = evaluate(y, expo, cash, freq)
         pos = np.asarray(idx)
-        row_y[pos], row_dirty[pos] = y, k.dirty
-        row_d1[pos], row_d2[pos], row_mac[pos], row_ok[pos] = k.d1, k.d2, k.mac_num, ok
+        row_y[pos], row_dirty[pos] = y, kr.dirty
+        row_d1[pos], row_d2[pos], row_mac[pos], row_ok[pos] = kr.d1, kr.d2, kr.mac_num, ok
 
         if curve is not None:
-            dirty_for_z = k.dirty
+            dirty_for_z = kr.dirty
             z, zok = _solve_zspread(chunk, dirty_for_z, curve, [results[r.req_idx].settlement for r in chunk])
             row_z[pos] = np.where(zok, z * 1e4, np.nan)
 
@@ -175,7 +183,9 @@ def price_book(
         mat = ks[0]  # MATURITY scenario is always built first
         if not row_ok[mat]:
             res.error = str(
-                ConvergenceError(f"{req.bond_id}: price {req.clean_price} outside attainable range or no convergence")
+                ConvergenceError(
+                    f"{req.bond_id}: price {req.clean_price} outside attainable range or no convergence"
+                )
             )
             continue
         f = rows[mat].scenario.freq
@@ -198,7 +208,8 @@ def price_book(
             res.price_to_worst = float(req.clean_price)
         else:
             worst = min(scen_ok, key=lambda k: (row_dirty[k], k))
-            res.ytw = float(req.yield_)
+            assert req.yield_ is not None
+            res.ytw = req.yield_
             res.worst = rows[worst].scenario.label
             res.price_to_worst = float(row_dirty[worst] - res.accrued)
     for res in results:

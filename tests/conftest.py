@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from bondpricer.termsheet import CouponStep, TermSheet
+from bondpricer.instruments.fixed import CouponStep, TermSheet
 
 
 def make_ts(**kw) -> TermSheet:

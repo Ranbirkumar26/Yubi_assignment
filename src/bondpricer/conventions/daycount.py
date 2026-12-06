@@ -14,14 +14,14 @@ from __future__ import annotations
 
 import calendar as _cal
 from bisect import bisect_right
+from collections.abc import Sequence
 from datetime import date
-from enum import Enum
-from typing import Sequence
+from enum import StrEnum
 
-from .errors import PricingError
+from bondpricer.errors import PricingError
 
 
-class DayCount(str, Enum):
+class DayCount(StrEnum):
     ACT_360 = "ACT_360"
     ACT_365F = "ACT_365F"
     ACT_ACT_ISDA = "ACT_ACT_ISDA"
