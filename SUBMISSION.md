@@ -3,7 +3,7 @@
 **Candidate Name:** Ranbir Kumar
 **Institution & Roll Identifier:** Vellore Institute of Technology | 23BAI1119
 **GitHub Repository Link:** https://github.com/Ranbirkumar26/Yubi_assignment
-**Target Commit Hash:** FINAL_SHA (the final SHA is also in the submission message, since a commit cannot contain its own hash)
+**Target Commit Hash:** 631dbb2 (CI green; this file is the only change after it, since a commit cannot contain its own hash)
 
 ## 1. Problem Definition
 Price a heterogeneous book deterministically and fast: fixed, zero, step-up, amortising, callable, putable, floating-rate and inflation-linked bonds, with exact conventions, yield both ways, risk, curve valuation and RFQ demand elasticity.
