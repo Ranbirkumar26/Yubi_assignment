@@ -1,0 +1,61 @@
+{
+ "environment": {
+  "python": "3.12.13",
+  "numpy": "2.2.6",
+  "machine": "arm64",
+  "platform": "Darwin",
+  "cpus": 8
+ },
+ "repeats": 7,
+ "results": [
+  {
+   "backend": "numpy",
+   "bonds": 1000,
+   "bonds_per_sec_median": 28701.371185537842,
+   "iqr": 191.68607856656308
+  },
+  {
+   "backend": "numpy",
+   "bonds": 10000,
+   "bonds_per_sec_median": 60086.49450292491,
+   "iqr": 2556.9279769971763
+  },
+  {
+   "backend": "numpy",
+   "bonds": 100000,
+   "bonds_per_sec_median": 83247.0569859964,
+   "iqr": 1799.8500492708554
+  },
+  {
+   "backend": "numpy",
+   "bonds": 1000000,
+   "bonds_per_sec_median": 84887.42550192011,
+   "iqr": 1853.6816871181654
+  },
+  {
+   "backend": "rust",
+   "bonds": 1000,
+   "bonds_per_sec_median": 110623.55575920404,
+   "iqr": 2603.4053303085093
+  },
+  {
+   "backend": "rust",
+   "bonds": 10000,
+   "bonds_per_sec_median": 118201.27262444884,
+   "iqr": 6148.379266944205
+  },
+  {
+   "backend": "rust",
+   "bonds": 100000,
+   "bonds_per_sec_median": 102548.30844565088,
+   "iqr": 1036.9145497573481
+  },
+  {
+   "backend": "rust",
+   "bonds": 1000000,
+   "bonds_per_sec_median": 99548.92597725999,
+   "iqr": 2250.2037863058795
+  }
+ ],
+ "reference_python_bonds_per_sec": 3395.8900411919853
+}

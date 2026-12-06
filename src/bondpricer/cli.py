@@ -13,7 +13,7 @@ import numpy as np
 from bondpricer.analytics.elasticity import fit_demand_elasticity
 from bondpricer.analytics.panel import fit_fixed_effects, pooled_slope
 from bondpricer.analytics.quoting import holdout_report, recommend_markup
-from bondpricer.bench import run_benchmark
+from bondpricer.bench import run_benchmark, run_scaling
 from bondpricer.datagen import VALUATION_DATE, generate, generate_rfq_panel, write_dataset
 from bondpricer.engine import price_book
 from bondpricer.io import load_curve, load_requests, load_termsheets, read_csv, result_rows, write_csv
@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data", type=Path, required=True)
     p = sub.add_parser("bench")
     p.add_argument("--bonds", type=int, default=20000)
+    p.add_argument("--scaling", action="store_true", help="throughput vs book size per backend")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "quote":
         print(json.dumps(cmd_quote(a.seed, a.rfq, a.boot), indent=1))
     elif a.cmd == "bench":
-        print(json.dumps(run_benchmark(a.bonds), indent=1))
+        print(json.dumps(run_scaling() if a.scaling else run_benchmark(a.bonds), indent=1))
     elif a.cmd == "all":
         print("== 1. price sample book ==")
         print(json.dumps(cmd_run(a.data, a.out), indent=1))

@@ -74,3 +74,8 @@ Decision log, deferred features and conventions for this repo. Read before askin
 ## P8 decisions (2026-12-06)
 - Dashboard: React 19 + Vite 8 + TypeScript (strict), no chart or UI library; charts are hand-written SVG (two fewer dependencies, inspectable). Views: Book (batch priced, sortable, error rows), Bond (price-yield, key-rate durations, cash flows), Curves (three interpolators), Elasticity (FE vs pooled, quote, calibration). Served by FastAPI from BONDPRICER_STATIC; Docker has a Node stage producing dist/.
 - Verified in the browser pane against the live service, no console errors. vitest covers formatting; tsc strict is the type gate. Deferred (not rejected): eslint config, component tests with a DOM environment, benchmarks page.
+
+## P9 decisions (2026-12-06)
+- Scaling benchmark (`bench --scaling`): median of 7 with IQR, backend switched via BONDPRICER_BACKEND. Rust is only ~1.2x numpy at 1M bonds and 3.9x at 1k; Python row assembly is the ceiling. Reported as measured.
+- Docker verification blocked 2026-12-06 by a full host disk (Docker Desktop containerd I/O error). Dockerfile with Node stage is unverified locally; rely on GitHub CI docker job and re-time `make run` once Docker is healthy.
+- Deferred (not rejected): move row assembly into the Rust kernel; GHCR prebuilt image if cold build exceeds 3 minutes.

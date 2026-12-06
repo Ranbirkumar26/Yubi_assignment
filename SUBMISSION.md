@@ -3,56 +3,35 @@
 **Candidate Name:** Ranbir Kumar
 **Institution & Roll Identifier:** Vellore Institute of Technology | 23BAI1119
 **GitHub Repository Link:** https://github.com/Ranbirkumar26/Yubi_assignment
-**Target Commit Hash:** 8e9f798 (implementation; the final submitted SHA is in the submission message, since a commit cannot contain its own hash)
+**Target Commit Hash:** FINAL_SHA (the final SHA is also in the submission message, since a commit cannot contain its own hash)
 
 ## 1. Problem Definition
-Price a heterogeneous book deterministically and fast: term-sheet conventions (day count, stubs, end-of-month, business-day rolls, step-up, amortisation, calls), clean/dirty/accrued, yield both ways, risk, curve valuation, and RFQ demand elasticity.
+Price a heterogeneous book deterministically and fast: fixed, zero, step-up, amortising, callable, putable, floating-rate and inflation-linked bonds, with exact conventions, yield both ways, risk, curve valuation and RFQ demand elasticity.
 
 ## 2. Solution Approach with usecase
-1. A desk loads term sheets (JSON), quotes and curve quotes (CSV).
-2. Term sheets are validated, then expanded into a cached schedule.
-3. `make run` prices the book: yield, yield-to-worst, duration, convexity, DV01, Z-spread; bad rows get a per-bond error, never aborting the batch.
-4. RFQ history gives an elasticity estimate with 95% CI and a revenue-optimal markup, reported only if demand is significantly elastic.
-
-Trade-offs: float64 numpy for throughput, Decimal only to round published numbers; safeguarded Newton (convergence on deep discounts); street periodic-compounding yield.
+A desk loads term sheets, quotes and curves, then prices the book through the CLI, or through the API and dashboard. Bad rows return a per-bond error and never abort the batch. RFQ history yields an elasticity estimate and an expected-profit-maximising markup, quoted only when the demand slope is reliably negative.
 
 ## 3. User Interface Design
-CLI plus CSV/JSON files; no GUI, the consumer is a pipeline.
+CLI for pipelines. FastAPI service with OpenAPI docs and Prometheus metrics. React dashboard (book, bond detail with price-yield curve, curves, key-rate durations, elasticity fit), served by the same container.
 
 ## 4. System Architecture & Technical Approach
-Price: P = sum_j CF_j (1 + y/f)^-(w+j), with w = f x accrual fraction from settlement to the next coupon (below 1 in a short stub, above 1 in a long stub). ACT/ACT ICMA is computed by overlap with the regular coupon grid, handling stubs and accrued uniformly. Derivatives are analytic (duration, convexity, DV01, d ln P / d ln y).
-
-Callables become extra redemption scenarios (rows), so yield-to-worst is a min over rows. Rows are sorted by width and padded in 4096-row chunks; the kernel accumulates column by column over exact-zero padding, so a bond's result is bitwise independent of its batch. Curve: par-quote bootstrap, log-linear discount factors. Demand: ln Q = a + e ln(P/mid), HC1 errors, optimum m* = -1/(1+e).
+Price is sum CF_j (1 + y/f)^-(w + j), with stub fraction w. Callable and putable bonds expand into one row per redemption scenario, so yield-to-worst is a minimum over rows. Rows are stored CSR, solved by a safeguarded Newton in a Rust kernel (rayon across rows, sequential sum within a row) with a numpy fallback. Schedules and cash plans are cached. OAS uses a Hull-White trinomial lattice calibrated to the curve. FRN caps and floors use Bachelier; inflation bonds use a lagged, interpolated CPI index ratio.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Invariants (69 tests; hypothesis properties over random bonds, day counts, frequencies, stubs, calendars):
-- price(yield(P)) = P to 1e-9; price strictly decreasing in yield; convexity positive; dirty = clean + accrued.
-- Independent re-discounting matches (1e-11); analytic DV01 matches finite difference.
-- ICMA bond at yield = coupon on a coupon date prices at 100.
-- Price-to-worst never exceeds price-to-maturity; YTW is the scenario minimum.
-- Amortisation sums to face; zero-coupon and annuity closed forms match.
-- Bitwise identical results across batch compositions and repeats.
-
-Edge cases tested: settlement at/after maturity or before issue, unattainable prices, negative yields, 100-year monthly bonds, Feb-29 and weekend/holiday maturities, NaN/inf, unsorted or duplicate steps, amortisation or calls off the grid, insignificant elasticity.
+272 tests. Properties over random bonds: price(yield(P)) = P to 1e-9; price strictly decreasing in yield; dirty = clean + accrued; amortisation sums to face; price-to-worst never above price-to-maturity; callable <= straight <= putable; the lattice reprices discount bonds to 1e-12; key-rate durations sum to effective duration; bitwise identical results across batch composition and thread count; Rust and numpy agree to 1e-12; parallel API requests equal sequential ones. Edge cases: settlement at or after maturity, unattainable prices, negative yields, Feb-29 and holiday maturities, missing CPI, calendar coverage gaps (raise, never assume no holidays).
 
 ## 6. Empirical Benchmarks & Performance Metrics
-Environment: Apple arm64 laptop, macOS, Python 3.12.13, numpy 2.2.6, one process. Data: seeded synthetic books (fixed, zero, step-up, amortising, callable; seven day counts).
-- Batch: 20,000 price-to-yield solves with risk (600 distinct term sheets, warm schedule cache): about 51k bonds/s, 15x a pure-Python bisection baseline (3.3k/s).
-- Single call: p50 0.47 ms, p95 3.1 ms, p99 6.3 ms; cold schedule build p50 75 us.
-- Out-of-sample yield recovery (fresh seeds, 2,000 bonds each, 0 failures): max error 1.9e-12 and 1.5e-10.
-- Elasticity on 2,000 synthetic RFQs: estimate -148.9 (95% CI -155.8 to -142.0) against true -150.
-
-Caveat: prices are synthetic; this shows internal consistency, not agreement with an external library.
+Apple arm64, 8 CPUs, Python 3.12, median of 7 runs. 1M-bond book: 99.5k bonds/s on Rust, 84.9k on numpy, against 3.4k for a naive Python bisection (about 29x). At 1k bonds Rust is 3.9x numpy. Single call p50: 26 us (Rust), 485 us (numpy). External accuracy: all 726 Treasury auctions reprice to published yield within 4e-7 percent; 106 TIPS to 1e-6 real price; 109 FRNs within 2e-3 percent; QuantLib parity on calendars, day counts, price, FRN and callable. Details in `docs/`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- Bitwise determinism needs a Python loop over cash-flow columns, which inflates single-call latency for long monthly bonds (the p99 tail) but proves batch independence.
-- At 10x scale the bottlenecks are Python scenario construction and the column loop. Remediation: cache per-schedule cash-flow arrays and shift only w per settlement, a ragged layout, a compiled kernel (numba or Rust), and process sharding (rows are independent).
-- Not modelled: ex-coupon periods, floaters, movable holidays, option-adjusted valuation.
+Rust gives only 1.2x at scale because the Python request and row assembly now dominates; the next step is moving assembly into the kernel. Determinism costs a sequential per-row sum. The service is in-memory (Postgres deferred). Not modelled: call notice periods, credit-risky options, a multi-year Indian debt calendar (2025 only, and it raises outside coverage). The cold Docker build with the Node stage is not yet timed against the 3 minute target; see README.
 
 ## 8. AI Assistance Audit Log
-Tools: Claude Code (Claude Opus 5.5) for code and tests; all output verified by running the suite.
-
-Flaws found:
-1. Elasticity: the first design reported m* = -1/(1+e) whenever e < -1. A test with true e = -0.5 gave e = -2.09, CI [-4.8, 0.6]: a spurious 92% markup. Diagnosis: about 80 bp of price variation cannot identify e under noise. Fix: report the optimum only when the CI upper bound is below -1.
-2. Scenario builder: the first draft double-scaled cash flows and normalised accrued with a self-cancelling expression. Caught on re-read, then confirmed by the annuity closed form. Fix: one explicit rebase by outstanding balance; call redemption applies to the balance after scheduled amortisation.
-3. A 30/360 US test expected 183/360 for 28 Feb to 31 Aug; the convention gives 180/360 (month-end February makes d1 = 30). The test was wrong, not the code.
+Claude Code wrote code and tests; every output was verified by the suite. Real flaws found and fixed:
+1. Elasticity reported a 92% markup from a noisy slope; now quoted only when negative in at least 97.5% of client-cluster bootstrap resamples.
+2. Hull-White `j_max` truncation gave negative probabilities with variable steps; removed.
+3. Assumed compound stub discounting for Treasuries; 25 of 726 auctions missed. Treasury uses simple interest, now modelled.
+4. Pooled OLS was biased by confounding through illiquidity; replaced by bond fixed effects with clustered errors.
+5. FRN discount-margin sign was wrong for below-par bonds; exposed the shift and margin separately.
+6. Compiled-kernel speedup was assumed; measurement showed Python overhead dominating, so the claim was cut to the measured 1.2x to 4x.
+Full table: `docs/AI_AUDIT.md`.
